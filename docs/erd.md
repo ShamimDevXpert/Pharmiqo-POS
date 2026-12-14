@@ -17,6 +17,8 @@ erDiagram
   organization ||--o{ agent : has
   organization ||--o{ unit : has
   unit ||--o{ unit : "multiple of"
+  organization ||--o{ category : has
+  organization ||--o{ brand : has
   organization ||--o{ product : has
   product ||--o{ product_unit : "pack sizes"
   product ||--o{ barcode : has

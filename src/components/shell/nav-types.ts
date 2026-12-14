@@ -11,7 +11,9 @@ export type ShellNavIcon =
   | "customers"
   | "customerGroups"
   | "products"
-  | "units";
+  | "units"
+  | "categories"
+  | "brands";
 
 export type ShellNavLink = { href: string; labelKey: MessageKey; icon: ShellNavIcon };
 export type ShellNavEntry =

@@ -4,6 +4,8 @@
 import {
   BadgePercent,
   ChevronDown,
+  Factory,
+  FolderTree,
   Contact,
   Handshake,
   Home,
@@ -41,6 +43,8 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   customerGroups: UsersRound,
   products: Package,
   units: Ruler,
+  categories: FolderTree,
+  brands: Factory,
 };
 const COLLAPSE_KEY = "pharmiqo.sidebarCollapsed";
 

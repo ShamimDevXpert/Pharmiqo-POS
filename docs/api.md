@@ -93,3 +93,9 @@ Customer groups all need `customer_groups.manage`: `GET /api/v1/customer-groups`
 ## Units (M03.01)
 
 All need `catalog.manage`. `GET /api/v1/units` (`q`, `page`, `pageSize`, `sort` name/shortName, `dir`). `POST /api/v1/units` `{name, shortName, allowDecimal, baseUnitId?, baseMultiplier?}` → `201`; a multiple needs both `baseUnitId` (a plain unit) and `baseMultiplier` (2–100000). `GET|PATCH|DELETE /api/v1/units/:id` (PATCH needs `expectedUpdatedAt`). `GET /api/v1/units/export?format=csv|xlsx`. Errors: `409 UNIT_NAME_TAKEN | UNIT_IN_USE | STALE`, `422 VALIDATION`.
+
+## Categories and brands (M03.02)
+
+All need `catalog.manage`. `GET /api/v1/categories` (`q`, `page`, `pageSize`, `sort` name/code, `dir`). `POST /api/v1/categories` `{name, code?, description?}` → `201`. `GET|PATCH|DELETE /api/v1/categories/:id` (PATCH needs `expectedUpdatedAt`). `GET /api/v1/categories/export?format=csv|xlsx`. Errors: `409 CATEGORY_NAME_TAKEN | CATEGORY_CODE_TAKEN | CATEGORY_IN_USE | STALE`, `422 VALIDATION`.
+
+`/api/v1/brands` has the same shape with `{name, description?}` (`sort` name) and errors `409 BRAND_NAME_TAKEN | BRAND_IN_USE | STALE`.

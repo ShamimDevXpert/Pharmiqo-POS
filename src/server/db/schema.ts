@@ -415,6 +415,48 @@ export const unit = pgTable(
   ],
 );
 
+/** V01 0:39 product categories. */
+export const category = pgTable(
+  "category",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    name: varchar("name", { length: 80 }).notNull(),
+    code: varchar("code", { length: 30 }),
+    description: varchar("description", { length: 255 }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("category_org_name_uq").on(t.organizationId, sql`lower(${t.name})`),
+    uniqueIndex("category_org_code_uq")
+      .on(t.organizationId, sql`lower(${t.code})`)
+      .where(sql`${t.code} is not null`),
+    uniqueIndex("category_id_org_uq").on(t.id, t.organizationId),
+  ],
+);
+
+/** D01 §4.2 brands: for medicines, the manufacturer or marketing company. */
+export const brand = pgTable(
+  "brand",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    name: varchar("name", { length: 80 }).notNull(),
+    description: varchar("description", { length: 255 }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("brand_org_name_uq").on(t.organizationId, sql`lower(${t.name})`),
+    uniqueIndex("brand_id_org_uq").on(t.id, t.organizationId),
+  ],
+);
+
 export const auditEvent = pgTable(
   "audit_event",
   {

@@ -43,6 +43,13 @@
       "when": 1797245828278,
       "tag": "0005_units",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797246663978,
+      "tag": "0006_categories_brands",
+      "breakpoints": true
     }
   ]
 }
