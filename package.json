@@ -16,7 +16,7 @@
     "test:e2e": "playwright test --trace off",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:generate": "drizzle-kit generate",
-    "db:seed": "tsx scripts/seed.ts",
+    "db:seed": "tsx --conditions=react-server scripts/seed.ts",
     "db:check": "drizzle-kit check",
     "owner:create": "tsx --conditions=react-server scripts/create-owner.ts"
   },

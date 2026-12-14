@@ -27,7 +27,7 @@ async function main() {
 
   const { createStaff } = await import("../src/server/auth/staff");
   const { getDb } = await import("../src/server/db/client");
-  const { membership } = await import("../src/server/db/schema");
+  const { membership, role, branch } = await import("../src/server/db/schema");
   const { eq } = await import("drizzle-orm");
 
   await createStaff({
@@ -61,6 +61,35 @@ async function main() {
     .update(membership)
     .set({ status: "disabled" })
     .where(eq(membership.userId, disabled.id));
+  const [main] = await getDb().select().from(branch).where(eq(branch.code, "MAIN"));
+  await createStaff({
+    organizationId: org.id,
+    name: "Main Cashier",
+    email: "maincashier@demo.test",
+    username: "main_cashier",
+    password: E2E_PASSWORD,
+    roleName: "Cashier",
+    branchIds: [main!.id],
+  });
+  await createStaff({
+    organizationId: org.id,
+    name: "Unassigned Cashier",
+    email: "unassigned@demo.test",
+    username: "unassigned",
+    password: E2E_PASSWORD,
+    roleName: "Cashier",
+  });
+  // A custom role without any permission, to exercise the forbidden state.
+  await getDb().insert(role).values({ organizationId: org.id, name: "No Access" });
+  await createStaff({
+    organizationId: org.id,
+    name: "No Access User",
+    email: "noaccess@demo.test",
+    username: "noaccess",
+    password: E2E_PASSWORD,
+    roleName: "No Access",
+    allBranches: true,
+  });
   console.log(`E2E fixtures ready for ${DEMO_ORG.name}`);
   process.exit(0);
 }

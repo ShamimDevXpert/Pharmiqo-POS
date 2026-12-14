@@ -45,6 +45,12 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
+      - name: CLI smoke (migrate + seed twice on a fresh database)
+        run: |
+          psql postgres://pharmiqo:ci_only_password@localhost:5432/postgres -c 'create database pharmiqo_cli_test'
+          DATABASE_URL=postgres://pharmiqo:ci_only_password@localhost:5432/pharmiqo_cli_test npm run db:migrate
+          DATABASE_URL=postgres://pharmiqo:ci_only_password@localhost:5432/pharmiqo_cli_test npm run db:seed
+          DATABASE_URL=postgres://pharmiqo:ci_only_password@localhost:5432/pharmiqo_cli_test npm run db:seed
       - run: npm run test:unit
       - run: npm run test:integration
       - run: npm run db:check

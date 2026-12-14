@@ -24,7 +24,8 @@ test.describe("staff sign-in", () => {
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole("heading", { name: "Welcome, Owner Demo" })).toBeVisible();
     await page.screenshot({ path: `qa-artifacts/M01.03/dashboard-${info.project.name}.png` });
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/sign-in$/);
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/sign-in$/);

@@ -24,7 +24,7 @@ export type StaffContext = {
   membershipId: string;
   role: { id: string; name: string };
   permissions: ReadonlySet<Permission>;
-  /** Active branches this staff member may work in, ordered by code. */
+  /** Active branches this staff member may work in, ordered by name (first one is the default). */
   branches: BranchSummary[];
   /** Branch selected for this session (cookie), always one of `branches`; null if none granted. */
   currentBranch: BranchSummary | null;
@@ -84,7 +84,7 @@ export async function loadStaffContext(
       .select(branchCols)
       .from(branch)
       .where(and(eq(branch.organizationId, m.orgId), eq(branch.isActive, true)))
-      .orderBy(asc(branch.code));
+      .orderBy(asc(branch.name), asc(branch.code));
   } else {
     const granted = db
       .select({ id: membershipBranch.branchId })
@@ -100,7 +100,7 @@ export async function loadStaffContext(
           inArray(branch.id, granted),
         ),
       )
-      .orderBy(asc(branch.code));
+      .orderBy(asc(branch.name), asc(branch.code));
   }
 
   const currentBranch = branches.find((b) => b.id === selectedBranchId) ?? branches[0] ?? null;
