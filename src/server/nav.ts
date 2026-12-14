@@ -3,7 +3,7 @@ import type { StaffContext } from "@/server/auth/context";
 import type { Permission } from "@/server/auth/permissions";
 import type { MessageKey } from "@/lib/i18n";
 
-export type NavIcon = "home" | "users";
+export type NavIcon = "home" | "users" | "roles";
 
 export type NavItem = { href: string; labelKey: MessageKey; icon: NavIcon; permission: Permission };
 
@@ -15,6 +15,7 @@ export type NavItem = { href: string; labelKey: MessageKey; icon: NavIcon; permi
 const NAV: NavItem[] = [
   { href: "/dashboard", labelKey: "nav.home", icon: "home", permission: "dashboard.view" },
   { href: "/users", labelKey: "nav.users", icon: "users", permission: "users.view" },
+  { href: "/roles", labelKey: "nav.roles", icon: "roles", permission: "roles.manage" },
 ];
 
 export function navFor(ctx: StaffContext): NavItem[] {

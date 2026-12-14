@@ -8,9 +8,17 @@ export const PERMISSIONS = {
   "users.view": { group: "User management", label: "View users" },
   "users.manage": { group: "User management", label: "Add, edit and disable users" },
   "roles.manage": { group: "User management", label: "Manage roles and permissions" },
-  "branches.manage": { group: "Settings", label: "Manage business locations" },
-  "audit.view": { group: "Reports", label: "View activity log" },
-} as const satisfies Record<string, { group: string; label: string }>;
+  // Reserved for screens that are not built yet (M09 settings, M08 reports). Not offered in the
+  // role editor until their screen exists, so no role appears to grant a feature that is missing.
+  "branches.manage": { group: "Settings", label: "Manage business locations", ready: false },
+  "audit.view": { group: "Reports", label: "View activity log", ready: false },
+} as const satisfies Record<string, { group: string; label: string; ready?: boolean }>;
+
+/** Permissions whose screens exist and can be granted from the role editor. */
+export function isReady(p: Permission): boolean {
+  const def = PERMISSIONS[p];
+  return !("ready" in def) || def.ready !== false;
+}
 
 export type Permission = keyof typeof PERMISSIONS;
 

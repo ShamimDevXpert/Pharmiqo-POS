@@ -63,3 +63,7 @@ All bodies and errors use the uniform shape. Writes need `users.manage`; reads n
 | GET    | `/api/v1/users/options`    | Roles and locations the caller may assign                                                                                                                                        |
 
 Percent fields are strings `"0"`–`"100"` with up to 2 decimals and are stored as basis points.
+
+## Roles (M02.02)
+
+All need `roles.manage`. `GET /api/v1/roles` (`q`, `page`, `pageSize`, `dir`) → `{items:[{id,name,isSystem,userCount,manageable}], total, page, pageSize, catalog}`. `POST /api/v1/roles` `{name, permissions[]}` → `201 {id}`. `GET /api/v1/roles/:id`. `PATCH /api/v1/roles/:id` `{name, permissions[], expectedUpdatedAt}`. `DELETE /api/v1/roles/:id` → `204`. Errors: `409 ROLE_NAME_TAKEN | ROLE_IN_USE | STALE`, `403 SYSTEM_ROLE | OWN_ROLE | ROLE_ESCALATION`, `422 VALIDATION`.

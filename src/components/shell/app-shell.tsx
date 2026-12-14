@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- static SVG logos */
-import { Home, Menu, PanelLeftClose, PanelLeftOpen, Users, X } from "lucide-react";
+import { Home, Menu, PanelLeftClose, PanelLeftOpen, ShieldCheck, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -10,9 +10,9 @@ import { BranchSwitcher, type BranchOption } from "./branch-switcher";
 import { OfflineBanner } from "./offline-banner";
 import { UserMenu } from "./user-menu";
 
-export type ShellNavItem = { href: string; labelKey: MessageKey; icon: "home" | "users" };
+export type ShellNavItem = { href: string; labelKey: MessageKey; icon: "home" | "users" | "roles" };
 
-const ICONS = { home: Home, users: Users } as const;
+const ICONS = { home: Home, users: Users, roles: ShieldCheck } as const;
 const COLLAPSE_KEY = "pharmiqo.sidebarCollapsed";
 
 function subscribeStorage(cb: () => void) {
