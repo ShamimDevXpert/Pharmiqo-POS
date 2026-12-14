@@ -386,7 +386,11 @@ export const contact = pgTable(
 /* ------------------------------------------------------------------ */
 
 /** Grows with each module: purchases, sales, transfers and adjustments add their own types. */
-export const stockMovementType = pgEnum("stock_movement_type", ["opening", "opening_reversal"]);
+export const stockMovementType = pgEnum("stock_movement_type", [
+  "opening",
+  "opening_reversal",
+  "purchase",
+]);
 
 /** One receipt line: a quantity of one product with one lot, expiry and cost (D36). */
 export const batch = pgTable(
@@ -714,6 +718,162 @@ export const productBarcode = pgTable(
       foreignColumns: [product.id, product.organizationId],
     }).onDelete("cascade"),
     check("product_barcode_code_present", sql`btrim(${t.code}) <> ''`),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Purchases (M04.02)                                                    */
+/* ------------------------------------------------------------------ */
+
+export const purchaseStatus = pgEnum("purchase_status", ["ordered", "received"]);
+export const discountType = pgEnum("discount_type", ["none", "fixed", "percent"]);
+
+/** Last number handed out per organization, document kind and year (PO2026/0001 …). */
+export const documentSequence = pgTable(
+  "document_sequence",
+  {
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    kind: text("kind").notNull(),
+    year: integer("year").notNull(),
+    lastNumber: integer("last_number").notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "document_sequence_pk", columns: [t.organizationId, t.kind, t.year] }),
+    check("document_sequence_positive", sql`${t.lastNumber} > 0`),
+  ],
+);
+
+/**
+ * D01 §5.1 purchase (D39). Ordered: editable, no stock. Received: posted, never changed again;
+ * its lines point at the batches that were created. Money is poisha.
+ */
+export const purchase = pgTable(
+  "purchase",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id").notNull(),
+    supplierId: uuid("supplier_id").notNull(),
+    referenceNo: varchar("reference_no", { length: 30 }).notNull(),
+    /** Calendar date on the supplier's invoice (Asia/Dhaka). */
+    purchaseDate: date("purchase_date", { mode: "string" }).notNull(),
+    status: purchaseStatus("status").notNull().default("ordered"),
+    payTermValue: integer("pay_term_value"),
+    payTermUnit: payTermUnit("pay_term_unit"),
+    discountType: discountType("discount_type").notNull().default("none"),
+    /** Poisha when fixed, basis points when percent, 0 when none. */
+    discountValue: bigint("discount_value", { mode: "number" }).notNull().default(0),
+    subtotal: bigint("subtotal", { mode: "number" }).notNull(),
+    discountAmount: bigint("discount_amount", { mode: "number" }).notNull(),
+    total: bigint("total", { mode: "number" }).notNull(),
+    note: varchar("note", { length: 500 }),
+    receivedAt: timestamp("received_at", { withTimezone: true }),
+    receivedBy: text("received_by").references(() => user.id, { onDelete: "restrict" }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("purchase_org_reference_uq").on(t.organizationId, sql`lower(${t.referenceNo})`),
+    uniqueIndex("purchase_id_org_uq").on(t.id, t.organizationId),
+    index("purchase_org_date_idx").on(t.organizationId, t.purchaseDate),
+    index("purchase_supplier_idx").on(t.supplierId),
+    index("purchase_branch_idx").on(t.branchId),
+    foreignKey({
+      name: "purchase_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "purchase_supplier_fk",
+      columns: [t.supplierId, t.organizationId],
+      foreignColumns: [contact.id, contact.organizationId],
+    }).onDelete("restrict"),
+    check("purchase_reference_present", sql`btrim(${t.referenceNo}) <> ''`),
+    check(
+      "purchase_pay_term_pair",
+      sql`(${t.payTermValue} is null) = (${t.payTermUnit} is null) and (${t.payTermValue} is null or ${t.payTermValue} between 1 and 3650)`,
+    ),
+    check(
+      "purchase_discount_value",
+      sql`(${t.discountType} = 'none' and ${t.discountValue} = 0) or (${t.discountType} = 'fixed' and ${t.discountValue} >= 0) or (${t.discountType} = 'percent' and ${t.discountValue} between 0 and 10000)`,
+    ),
+    check(
+      "purchase_totals",
+      sql`${t.subtotal} >= 0 and ${t.discountAmount} between 0 and ${t.subtotal} and ${t.total} = ${t.subtotal} - ${t.discountAmount}`,
+    ),
+    check(
+      "purchase_received_pair",
+      sql`(${t.status} = 'received') = (${t.receivedAt} is not null)`,
+    ),
+  ],
+);
+
+/** One product on a purchase, as entered (stock unit or a pack size) and in stock units. */
+export const purchaseLine = pgTable(
+  "purchase_line",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    purchaseId: uuid("purchase_id").notNull(),
+    lineNo: integer("line_no").notNull(),
+    productId: uuid("product_id").notNull(),
+    /** The unit the line was entered in: the product's stock unit or one of its pack sizes. */
+    unitId: uuid("unit_id").notNull(),
+    /** Stock units per entered unit at the time (1 for the stock unit). */
+    packQuantity: integer("pack_quantity").notNull(),
+    enteredQuantity: integer("entered_quantity").notNull(),
+    /** Stock units: entered quantity × pack quantity. */
+    quantity: integer("quantity").notNull(),
+    /** Poisha per entered unit; 0 = free goods (D01 §5.4). */
+    unitCost: bigint("unit_cost", { mode: "number" }).notNull(),
+    lineTotal: bigint("line_total", { mode: "number" }).notNull(),
+    lotNumber: varchar("lot_number", { length: 40 }),
+    expiryDate: date("expiry_date", { mode: "string" }),
+    /** The goods do not expire. With no date and this false, expiry is still to be entered. */
+    noExpiry: boolean("no_expiry").notNull().default(false),
+    /** Set when the purchase is received. */
+    batchId: uuid("batch_id"),
+  },
+  (t) => [
+    uniqueIndex("purchase_line_no_uq").on(t.purchaseId, t.lineNo),
+    index("purchase_line_product_idx").on(t.productId),
+    index("purchase_line_unit_idx").on(t.unitId),
+    index("purchase_line_batch_idx").on(t.batchId),
+    foreignKey({
+      name: "purchase_line_purchase_fk",
+      columns: [t.purchaseId, t.organizationId],
+      foreignColumns: [purchase.id, purchase.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "purchase_line_product_fk",
+      columns: [t.productId, t.organizationId],
+      foreignColumns: [product.id, product.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "purchase_line_unit_fk",
+      columns: [t.unitId, t.organizationId],
+      foreignColumns: [unit.id, unit.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "purchase_line_batch_fk",
+      columns: [t.batchId, t.productId],
+      foreignColumns: [batch.id, batch.productId],
+    }).onDelete("restrict"),
+    check(
+      "purchase_line_quantities",
+      sql`${t.lineNo} > 0 and ${t.packQuantity} between 1 and 100000 and ${t.enteredQuantity} > 0 and ${t.quantity} = ${t.enteredQuantity} * ${t.packQuantity} and ${t.quantity} <= 1000000`,
+    ),
+    check(
+      "purchase_line_money",
+      sql`${t.unitCost} >= 0 and ${t.lineTotal} = ${t.unitCost} * ${t.enteredQuantity}`,
+    ),
+    check("purchase_line_expiry", sql`not (${t.noExpiry} and ${t.expiryDate} is not null)`),
+    check("purchase_line_lot_present", sql`${t.lotNumber} is null or btrim(${t.lotNumber}) <> ''`),
   ],
 );
 

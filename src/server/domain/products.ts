@@ -801,6 +801,11 @@ export async function searchProducts(
   q: ProductSearchQuery,
 ): Promise<{ items: ProductHit[] }> {
   requireView(ctx);
+  return { items: await productHits(ctx.organization.id, q) };
+}
+
+/** The search itself, without a permission check: callers decide who may search. */
+export async function productHits(orgId: string, q: ProductSearchQuery): Promise<ProductHit[]> {
   const db = getDb();
   const hasCode = (match: SQL) =>
     exists(
@@ -809,10 +814,7 @@ export async function searchProducts(
         .from(productBarcode)
         .where(and(eq(productBarcode.productId, product.id), match)),
     );
-  const where: SQL[] = [
-    eq(product.organizationId, ctx.organization.id),
-    eq(product.isActive, true),
-  ];
+  const where: SQL[] = [eq(product.organizationId, orgId), eq(product.isActive, true)];
   for (const word of q.q.split(/\s+/).filter(Boolean).slice(0, 6)) {
     const like = `%${escapeLike(word)}%`;
     where.push(
@@ -838,7 +840,7 @@ export async function searchProducts(
       asc(product.id),
     )
     .limit(q.limit);
-  return { items: rows };
+  return rows;
 }
 
 /** Active products of this organization among `ids`, in the order asked; others are left out. */

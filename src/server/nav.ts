@@ -85,6 +85,24 @@ const NAV: (NavLink | NavGroup)[] = [
       { href: "/brands", labelKey: "nav.brands", icon: "brands", permission: "catalog.manage" },
     ],
   },
+  {
+    labelKey: "nav.purchases",
+    icon: "purchases",
+    children: [
+      {
+        href: "/purchases",
+        labelKey: "nav.listPurchases",
+        icon: "purchaseList",
+        permission: "purchases.view",
+      },
+      {
+        href: "/purchases/new",
+        labelKey: "nav.addPurchase",
+        icon: "purchaseAdd",
+        permission: "purchases.manage",
+      },
+    ],
+  },
 ];
 
 const allowed = (ctx: StaffContext, p: Permission | Permission[]) =>

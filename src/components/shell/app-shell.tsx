@@ -3,6 +3,9 @@
 /* eslint-disable @next/next/no-img-element -- static SVG logos */
 import {
   Barcode,
+  ClipboardList,
+  CirclePlus,
+  ShoppingBasket,
   BadgePercent,
   ChevronDown,
   Factory,
@@ -51,6 +54,9 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   units: Ruler,
   categories: FolderTree,
   brands: Factory,
+  purchases: ShoppingBasket,
+  purchaseList: ClipboardList,
+  purchaseAdd: CirclePlus,
 };
 const COLLAPSE_KEY = "pharmiqo.sidebarCollapsed";
 

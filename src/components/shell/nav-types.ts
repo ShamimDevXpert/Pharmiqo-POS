@@ -16,7 +16,10 @@ export type ShellNavIcon =
   | "printLabels"
   | "units"
   | "categories"
-  | "brands";
+  | "brands"
+  | "purchases"
+  | "purchaseList"
+  | "purchaseAdd";
 
 export type ShellNavLink = { href: string; labelKey: MessageKey; icon: ShellNavIcon };
 export type ShellNavEntry =

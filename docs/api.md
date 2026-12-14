@@ -125,3 +125,16 @@ Quantities are whole stock units. Every posting endpoint needs an `Idempotency-K
 - `POST /api/v1/stock/batches/{id}/reverse` (`stock.opening`) → `204`. Only opening stock that nothing else has touched; otherwise `409 STOCK_ALREADY_USED`.
 - `GET /api/v1/products` items carry `stock`: quantity at the caller's selected branch, or `null` without `stock.view`.
 - `PATCH /api/v1/products/{id}` answers `409 PRODUCT_HAS_STOCK` when the stock unit would change after stock has moved.
+
+## Purchases (M04.02)
+
+Money is poisha in answers; requests carry amounts as typed ("12.50"). The server computes every total; figures sent by a client are ignored. A user sees the purchases of the branches they work in.
+
+- `GET /api/v1/purchases` (`purchases.view`) `?q&branch&supplier&status=all|ordered|received&from&to&sort=date|reference|location|supplier|status|total|added&dir&page&pageSize` → `{items, total, grandTotal, page, pageSize}`. `from`/`to` accept `DD-MM-YYYY` or `YYYY-MM-DD`; `grandTotal` covers every match, all pages.
+- `POST /api/v1/purchases` (`purchases.manage`, `Idempotency-Key`) `{branchId, supplierId, referenceNo?, purchaseDate, status: ordered|received, payTermValue?, payTermUnit?, discount: {type: none|fixed|percent, value}, note?, lines: [{productId, unitId, quantity, unitCost, lotNumber?, expiryDate?, noExpiry?}]}` with 1–100 lines → `201 {id, referenceNo, status}` (`200` on a replay). `unitId` is the product's stock unit or one of its pack sizes; `unitCost` is per that unit, 0 for free goods. With `status: received` every line needs `expiryDate` or `noExpiry: true`, and the stock is posted in the same transaction. Errors: `422 VALIDATION` (`supplierId`, `lines.2.unitId`, `discount.value`, …), `409 REFERENCE_TAKEN`, `409 IDEMPOTENCY_KEY_REUSED`.
+- `GET /api/v1/purchases/{id}` (`purchases.view`) → the purchase with its lines (`packQuantity`, `enteredQuantity`, `quantity` in stock units, `batchId` once received).
+- `PATCH /api/v1/purchases/{id}` (`purchases.manage`): the POST body plus `expectedUpdatedAt`; only while Ordered; an empty `referenceNo` keeps the current one; `status: received` saves and receives. Errors: `409 PURCHASE_RECEIVED`, `409 STALE`.
+- `POST /api/v1/purchases/{id}/receive` (`purchases.manage`) `{expectedUpdatedAt}` → the received purchase. Errors: `409 ALREADY_RECEIVED`, `EXPIRY_MISSING`, `PRODUCT_INACTIVE`, `PURCHASE_UNITS_CHANGED`, `STALE`.
+- `DELETE /api/v1/purchases/{id}` (`purchases.manage`) → `204`; only while Ordered.
+- `GET /api/v1/purchases/export?format=csv|xlsx` (`purchases.view`): the list's filters and sort, all pages.
+- `GET /api/v1/purchases/products?q&limit` (`purchases.manage`) → `{items: [{id, name, genericName, strength, sku, purchasePrice, units: [{id, name, shortName, quantity}], exact}]}`: active products for the form's picker; the stock unit comes first.

@@ -65,13 +65,16 @@ export function allocate(total: Poisha, weights: number[]): Poisha[] {
     throw new RangeError("Weights must be non-negative integers");
   }
   const sum = weights.reduce((a, b) => a + b, 0);
+  assertPoisha(sum, "sum of weights");
   if (sum === 0) throw new RangeError("Weights must not all be zero");
+  // BigInt inside: total × weight can pass 2^53 on a large invoice even when both are safe.
   const sign = total < 0 ? -1 : 1;
-  const abs = Math.abs(total);
-  const base = weights.map((w) => Math.floor((abs * w) / sum));
-  const remainders = weights.map((w, i) => ({ i, r: (abs * w) % sum }));
-  let left = abs - base.reduce((a, b) => a + b, 0);
-  remainders.sort((a, b) => b.r - a.r || a.i - b.i);
+  const abs = BigInt(Math.abs(total));
+  const sumN = BigInt(sum);
+  const base = weights.map((w) => Number((abs * BigInt(w)) / sumN));
+  const remainders = weights.map((w, i) => ({ i, r: (abs * BigInt(w)) % sumN }));
+  let left = Math.abs(total) - base.reduce((a, b) => a + b, 0);
+  remainders.sort((a, b) => (b.r > a.r ? 1 : b.r < a.r ? -1 : a.i - b.i));
   for (const { i } of remainders) {
     if (left === 0) break;
     base[i] = (base[i] ?? 0) + 1;

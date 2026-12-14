@@ -30,8 +30,13 @@ erDiagram
   batch ||--o{ stock_movement : "ledger"
   batch ||--o{ stock_balance : "on hand per branch"
   branch ||--o{ stock_balance : holds
+  contact ||--o{ purchase : "supplier of"
+  branch ||--o{ purchase : "received at"
   purchase ||--o{ purchase_line : has
-  purchase_line ||--|| batch : creates
+  product ||--o{ purchase_line : bought
+  unit ||--o{ purchase_line : "entered in"
+  purchase_line |o--o| batch : "creates when received"
+  organization ||--o{ document_sequence : numbers
   register ||--o{ shift : opens
   shift ||--o{ sale : records
   sale ||--o{ sale_line : has
@@ -48,3 +53,6 @@ Invariants: money = bigint poisha; quantity = integer stock units (D35); `stock_
 authoritative ledger (append-only), `stock_balance` is a cache reconciled against it;
 `sale` has unique `(organization_id, idempotency_key)` and unique `(branch_id, invoice_no)`;
 posted documents are immutable; reversals are linked compensating rows.
+A received `purchase` and its lines are refused any change by database triggers (D39);
+`purchase.total = subtotal − discount_amount` and `purchase_line.quantity = entered_quantity × pack_quantity`
+are CHECK constraints.
