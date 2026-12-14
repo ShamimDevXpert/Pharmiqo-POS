@@ -99,3 +99,9 @@ All need `catalog.manage`. `GET /api/v1/units` (`q`, `page`, `pageSize`, `sort` 
 All need `catalog.manage`. `GET /api/v1/categories` (`q`, `page`, `pageSize`, `sort` name/code, `dir`). `POST /api/v1/categories` `{name, code?, description?}` → `201`. `GET|PATCH|DELETE /api/v1/categories/:id` (PATCH needs `expectedUpdatedAt`). `GET /api/v1/categories/export?format=csv|xlsx`. Errors: `409 CATEGORY_NAME_TAKEN | CATEGORY_CODE_TAKEN | CATEGORY_IN_USE | STALE`, `422 VALIDATION`.
 
 `/api/v1/brands` has the same shape with `{name, description?}` (`sort` name) and errors `409 BRAND_NAME_TAKEN | BRAND_IN_USE | STALE`.
+
+## Products (M03.03)
+
+Reading needs `products.view` or `catalog.manage`; writing needs `catalog.manage`. `purchasePrice` is `null` and `costVisible` is `false` unless the caller has `catalog.manage`.
+
+`GET /api/v1/products` (`q` matches name, generic name, strength, SKU and extra barcodes; `status` all/active/inactive; `page`, `pageSize`, `sort` name/sku/category/brand/sellingPrice/purchasePrice/added, `dir`). `POST /api/v1/products` → `201` with `{name, genericName?, strength?, sku?, barcodeType, unitId, categoryId?, brandId?, alertQuantity?, purchasePrice?, sellingPrice, rackLocation?, description?, packs: [{unitId, quantity}], barcodes: [code]}`; amounts are strings in taka with at most 2 decimals and are returned as integer poisha per stock unit. `GET|PATCH|DELETE /api/v1/products/:id` (PATCH needs `expectedUpdatedAt`; a blank `sku` keeps the current one). `PUT /api/v1/products/:id/status` `{active, expectedUpdatedAt}`. `GET /api/v1/products/export?format=csv|xlsx`. Errors: `409 PRODUCT_CODE_TAKEN | PRODUCT_IN_USE | STALE`, `422 VALIDATION` (paths such as `packs.0.quantity`, `barcodes.2`).

@@ -8,7 +8,8 @@ type NavLink = {
   href: string;
   labelKey: MessageKey;
   icon: ShellNavEntry["icon"];
-  permission: Permission;
+  /** One permission, or several of which any one is enough. */
+  permission: Permission | Permission[];
 };
 type NavGroup = { labelKey: MessageKey; icon: ShellNavEntry["icon"]; children: NavLink[] };
 
@@ -56,6 +57,12 @@ const NAV: (NavLink | NavGroup)[] = [
     labelKey: "nav.products",
     icon: "products",
     children: [
+      {
+        href: "/products",
+        labelKey: "nav.listProducts",
+        icon: "productList",
+        permission: ["products.view", "catalog.manage"],
+      },
       { href: "/units", labelKey: "nav.units", icon: "units", permission: "catalog.manage" },
       {
         href: "/categories",
@@ -68,16 +75,19 @@ const NAV: (NavLink | NavGroup)[] = [
   },
 ];
 
+const allowed = (ctx: StaffContext, p: Permission | Permission[]) =>
+  (Array.isArray(p) ? p : [p]).some((x) => ctx.permissions.has(x));
+
 /** Entries the staff member may use; a group with no permitted child is dropped. */
 export function navFor(ctx: StaffContext): ShellNavEntry[] {
   const out: ShellNavEntry[] = [];
   for (const e of NAV) {
     if ("children" in e) {
       const children = e.children
-        .filter((c) => ctx.permissions.has(c.permission))
+        .filter((c) => allowed(ctx, c.permission))
         .map(({ href, labelKey, icon }) => ({ href, labelKey, icon }));
       if (children.length) out.push({ labelKey: e.labelKey, icon: e.icon, children });
-    } else if (ctx.permissions.has(e.permission)) {
+    } else if (allowed(ctx, e.permission)) {
       out.push({ href: e.href, labelKey: e.labelKey, icon: e.icon });
     }
   }

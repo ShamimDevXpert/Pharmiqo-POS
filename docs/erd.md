@@ -20,9 +20,12 @@ erDiagram
   organization ||--o{ category : has
   organization ||--o{ brand : has
   organization ||--o{ product : has
-  product ||--o{ product_unit : "pack sizes"
-  product ||--o{ barcode : has
-  product ||--o{ branch_price : priced
+  unit ||--o{ product : "stock unit of"
+  category ||--o{ product : groups
+  brand ||--o{ product : makes
+  product ||--o{ product_pack : "pack sizes"
+  unit ||--o{ product_pack : "pack unit"
+  product ||--o{ product_barcode : "extra codes"
   purchase ||--o{ purchase_line : has
   purchase_line ||--|| lot : creates
   lot ||--o{ stock_movement : moves

@@ -457,6 +457,127 @@ export const brand = pgTable(
   ],
 );
 
+export const barcodeType = pgEnum("barcode_type", ["c128", "c39", "ean13", "ean8", "upca"]);
+
+/**
+ * D01 §4.3 product. One stock unit per product (D30); prices are poisha per stock unit.
+ * Stock is never a column here: it is derived from the stock ledger (M04).
+ */
+export const product = pgTable(
+  "product",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    name: varchar("name", { length: 150 }).notNull(),
+    genericName: varchar("generic_name", { length: 150 }),
+    strength: varchar("strength", { length: 60 }),
+    sku: varchar("sku", { length: 40 }).notNull(),
+    barcodeType: barcodeType("barcode_type").notNull().default("c128"),
+    /** Stock unit: the smallest unit sold; never a multiple of another unit. */
+    unitId: uuid("unit_id").notNull(),
+    categoryId: uuid("category_id"),
+    brandId: uuid("brand_id"),
+    /** Low-stock threshold in stock units; null = no alert. */
+    alertQuantity: integer("alert_quantity"),
+    /** Default purchase price per stock unit, poisha; null = not known yet. */
+    purchasePrice: bigint("purchase_price", { mode: "number" }),
+    /** Default selling price per stock unit, poisha. */
+    sellingPrice: bigint("selling_price", { mode: "number" }).notNull(),
+    rackLocation: varchar("rack_location", { length: 60 }),
+    description: varchar("description", { length: 1000 }),
+    isActive: boolean("is_active").notNull().default(true),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("product_org_sku_uq").on(t.organizationId, sql`lower(${t.sku})`),
+    uniqueIndex("product_id_org_uq").on(t.id, t.organizationId),
+    index("product_org_name_idx").on(t.organizationId, sql`lower(${t.name})`),
+    index("product_unit_idx").on(t.unitId),
+    index("product_category_idx").on(t.categoryId),
+    index("product_brand_idx").on(t.brandId),
+    foreignKey({
+      name: "product_unit_fk",
+      columns: [t.unitId, t.organizationId],
+      foreignColumns: [unit.id, unit.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "product_category_fk",
+      columns: [t.categoryId, t.organizationId],
+      foreignColumns: [category.id, category.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "product_brand_fk",
+      columns: [t.brandId, t.organizationId],
+      foreignColumns: [brand.id, brand.organizationId],
+    }).onDelete("restrict"),
+    check("product_name_present", sql`btrim(${t.name}) <> ''`),
+    check("product_sku_present", sql`btrim(${t.sku}) <> ''`),
+    check("product_selling_price_positive", sql`${t.sellingPrice} > 0`),
+    check(
+      "product_purchase_price_nonneg",
+      sql`${t.purchasePrice} is null or ${t.purchasePrice} >= 0`,
+    ),
+    check(
+      "product_alert_quantity_nonneg",
+      sql`${t.alertQuantity} is null or ${t.alertQuantity} >= 0`,
+    ),
+  ],
+);
+
+/** Pack sizes of one product: 1 pack unit = `quantity` stock units (Strip = 10 tablets). */
+export const productPack = pgTable(
+  "product_pack",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    productId: uuid("product_id").notNull(),
+    unitId: uuid("unit_id").notNull(),
+    quantity: integer("quantity").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("product_pack_product_unit_uq").on(t.productId, t.unitId),
+    index("product_pack_unit_idx").on(t.unitId),
+    foreignKey({
+      name: "product_pack_product_fk",
+      columns: [t.productId, t.organizationId],
+      foreignColumns: [product.id, product.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "product_pack_unit_fk",
+      columns: [t.unitId, t.organizationId],
+      foreignColumns: [unit.id, unit.organizationId],
+    }).onDelete("restrict"),
+    check("product_pack_quantity_range", sql`${t.quantity} between 2 and 100000`),
+  ],
+);
+
+/** Extra scan codes of a product (manufacturer pack barcodes). The SKU is not repeated here. */
+export const productBarcode = pgTable(
+  "product_barcode",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    productId: uuid("product_id").notNull(),
+    code: varchar("code", { length: 40 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("product_barcode_org_code_uq").on(t.organizationId, sql`lower(${t.code})`),
+    index("product_barcode_product_idx").on(t.productId),
+    foreignKey({
+      name: "product_barcode_product_fk",
+      columns: [t.productId, t.organizationId],
+      foreignColumns: [product.id, product.organizationId],
+    }).onDelete("cascade"),
+    check("product_barcode_code_present", sql`btrim(${t.code}) <> ''`),
+  ],
+);
+
 export const auditEvent = pgTable(
   "audit_event",
   {

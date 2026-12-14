@@ -11,6 +11,7 @@ export type ShellNavIcon =
   | "customers"
   | "customerGroups"
   | "products"
+  | "productList"
   | "units"
   | "categories"
   | "brands";

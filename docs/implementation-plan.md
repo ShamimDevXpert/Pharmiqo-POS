@@ -35,7 +35,7 @@ in the backlog until the owner decides.
 ## M02–M10 (slices refined when each module starts)
 
 M02 People: users, roles editor, agents (S01/S02), suppliers, customers, customer groups.
-M03 Catalog: units + multi-unit, categories, brands, medicines (generic, strength, form, manufacturer), SKU/barcode, branch prices, search.
+M03 Catalog: units + multi-unit, categories, brands, medicines (generic, strength, form, manufacturer), SKU/barcode, search. Branch prices moved to the backlog (D31).
 M04 Receiving: purchases with lots/expiry, opening stock, stock ledger + balances, supplier due/payments, purchase returns.
 M05 POS: register open, search/scan, grid, cart, FEFO allocation, discounts with permission, tenders (cash/card/multi/credit), idempotent `POST /api/v1/sales`, receipt (A4 + 80 mm), reprint, drafts/suspend, register close.
 M06 Corrections: sell return/refund with quarantine, customer due payments.

@@ -50,6 +50,13 @@
       "when": 1797246663978,
       "tag": "0006_categories_brands",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797247764530,
+      "tag": "0007_products",
+      "breakpoints": true
     }
   ]
 }

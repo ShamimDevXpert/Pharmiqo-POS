@@ -18,7 +18,11 @@ export const PERMISSIONS = {
   "customers.view": { group: "Contacts", label: "View customers" },
   "customers.manage": { group: "Contacts", label: "Add, edit, deactivate and delete customers" },
   "customer_groups.manage": { group: "Contacts", label: "Manage customer groups" },
-  "catalog.manage": { group: "Products", label: "Manage units, categories and brands" },
+  "products.view": { group: "Products", label: "View products and selling prices" },
+  "catalog.manage": {
+    group: "Products",
+    label: "Manage products, units, categories and brands; see purchase prices",
+  },
   // Reserved for screens that are not built yet (M09 settings, M08 reports). Not offered in the
   // role editor until their screen exists, so no role appears to grant a feature that is missing.
   "branches.manage": { group: "Settings", label: "Manage business locations", ready: false },
@@ -53,6 +57,7 @@ export const SYSTEM_ROLES = {
       "customers.view",
       "customers.manage",
       "customer_groups.manage",
+      "products.view",
       "catalog.manage",
     ] satisfies Permission[],
   },

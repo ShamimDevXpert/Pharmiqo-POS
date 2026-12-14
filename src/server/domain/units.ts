@@ -4,7 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { UnitInput, UnitListQuery, UpdateUnitInput } from "@/lib/validation/units";
 import type { StaffContext } from "@/server/auth/context";
 import { getDb } from "@/server/db/client";
-import { auditEvent, unit } from "@/server/db/schema";
+import { auditEvent, product, unit } from "@/server/db/schema";
 import { DomainError } from "@/server/domain/errors";
 
 export type Unit = {
@@ -171,6 +171,13 @@ export async function updateUnit(ctx: StaffContext, id: string, input: UpdateUni
           throw invalid(
             "baseUnitId",
             "Other units are based on this unit, so it cannot become a multiple",
+          );
+        }
+        const [used] = await tx.select({ n: count() }).from(product).where(eq(product.unitId, id));
+        if ((used?.n ?? 0) > 0) {
+          throw invalid(
+            "baseUnitId",
+            "Products are stocked in this unit, so it cannot become a multiple",
           );
         }
       }
