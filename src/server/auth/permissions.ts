@@ -13,6 +13,11 @@ export const PERMISSIONS = {
     group: "User management",
     label: "Add, edit and delete sales commission agents",
   },
+  "suppliers.view": { group: "Contacts", label: "View suppliers" },
+  "suppliers.manage": { group: "Contacts", label: "Add, edit, deactivate and delete suppliers" },
+  "customers.view": { group: "Contacts", label: "View customers" },
+  "customers.manage": { group: "Contacts", label: "Add, edit, deactivate and delete customers" },
+  "customer_groups.manage": { group: "Contacts", label: "Manage customer groups" },
   // Reserved for screens that are not built yet (M09 settings, M08 reports). Not offered in the
   // role editor until their screen exists, so no role appears to grant a feature that is missing.
   "branches.manage": { group: "Settings", label: "Manage business locations", ready: false },
@@ -38,7 +43,20 @@ export const SYSTEM_ROLES = {
   Owner: { isSystem: true, permissions: ALL_PERMISSIONS },
   Manager: {
     isSystem: false,
-    permissions: ["dashboard.view", "users.view", "audit.view"] satisfies Permission[],
+    permissions: [
+      "dashboard.view",
+      "users.view",
+      "audit.view",
+      "suppliers.view",
+      "suppliers.manage",
+      "customers.view",
+      "customers.manage",
+      "customer_groups.manage",
+    ] satisfies Permission[],
   },
-  Cashier: { isSystem: false, permissions: ["dashboard.view"] satisfies Permission[] },
+  Cashier: {
+    isSystem: false,
+    // Cashiers add walk-up customers at the counter; they cannot see or change suppliers.
+    permissions: ["dashboard.view", "customers.view", "customers.manage"] satisfies Permission[],
+  },
 } as const;

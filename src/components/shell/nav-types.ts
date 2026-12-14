@@ -1,6 +1,15 @@
 import type { MessageKey } from "@/lib/i18n";
 
-export type ShellNavIcon = "home" | "users" | "roles" | "agents" | "userManagement";
+export type ShellNavIcon =
+  | "home"
+  | "users"
+  | "roles"
+  | "agents"
+  | "userManagement"
+  | "contacts"
+  | "suppliers"
+  | "customers"
+  | "customerGroups";
 
 export type ShellNavLink = { href: string; labelKey: MessageKey; icon: ShellNavIcon };
 export type ShellNavEntry =

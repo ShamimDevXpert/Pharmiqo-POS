@@ -280,6 +280,104 @@ export const commissionAgent = pgTable(
   ],
 );
 
+/* ------------------------------------------------------------------ */
+/* Contacts (M02.04): suppliers, customers, customer groups              */
+/* ------------------------------------------------------------------ */
+
+/** V01 0:19 customer groups; discount applied by POS (M05) to the group's customers. */
+export const customerGroup = pgTable(
+  "customer_group",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    name: varchar("name", { length: 60 }).notNull(),
+    discountBp: integer("discount_bp").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("customer_group_org_name_uq").on(t.organizationId, sql`lower(${t.name})`),
+    uniqueIndex("customer_group_id_org_uq").on(t.id, t.organizationId),
+    check("customer_group_discount_range", sql`${t.discountBp} between 0 and 10000`),
+  ],
+);
+
+export const contactType = pgEnum("contact_type", ["supplier", "customer", "both"]);
+export const contactKind = pgEnum("contact_kind", ["individual", "business"]);
+export const payTermUnit = pgEnum("pay_term_unit", ["days", "months"]);
+
+/**
+ * D01 §3 contacts. Balances (opening, due, advance) are NOT columns: they are derived from posted
+ * ledger rows added in M04/M06 (D26).
+ */
+export const contact = pgTable(
+  "contact",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    type: contactType("type").notNull(),
+    kind: contactKind("kind").notNull().default("individual"),
+    /** "Contact ID" in V01; auto CO0001… when left blank. */
+    code: varchar("code", { length: 30 }).notNull(),
+    prefix: varchar("prefix", { length: 16 }),
+    firstName: varchar("first_name", { length: 60 }),
+    middleName: varchar("middle_name", { length: 60 }),
+    lastName: varchar("last_name", { length: 60 }),
+    businessName: varchar("business_name", { length: 120 }),
+    mobile: varchar("mobile", { length: 20 }),
+    alternateNumber: varchar("alternate_number", { length: 20 }),
+    email: varchar("email", { length: 254 }),
+    taxNumber: varchar("tax_number", { length: 40 }),
+    address: varchar("address", { length: 500 }),
+    payTermValue: integer("pay_term_value"),
+    payTermUnit: payTermUnit("pay_term_unit"),
+    /** Customers only; null = no limit. Poisha. */
+    creditLimit: bigint("credit_limit", { mode: "number" }),
+    customerGroupId: uuid("customer_group_id"),
+    isActive: boolean("is_active").notNull().default(true),
+    /** The organization's Walk-in Customer used by POS cash sales; protected. */
+    isDefault: boolean("is_default").notNull().default(false),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("contact_org_type_idx").on(t.organizationId, t.type),
+    uniqueIndex("contact_org_code_uq").on(t.organizationId, sql`lower(${t.code})`),
+    uniqueIndex("contact_id_org_uq").on(t.id, t.organizationId),
+    uniqueIndex("contact_one_default_uq")
+      .on(t.organizationId)
+      .where(sql`${t.isDefault}`),
+    foreignKey({
+      name: "contact_customer_group_fk",
+      columns: [t.customerGroupId, t.organizationId],
+      foreignColumns: [customerGroup.id, customerGroup.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "contact_name_by_kind",
+      sql`(${t.kind} = 'individual' and coalesce(${t.firstName}, '') <> '') or (${t.kind} = 'business' and coalesce(${t.businessName}, '') <> '')`,
+    ),
+    check("contact_mobile_required", sql`${t.isDefault} or coalesce(${t.mobile}, '') <> ''`),
+    check(
+      "contact_pay_term_pair",
+      sql`(${t.payTermValue} is null) = (${t.payTermUnit} is null) and (${t.payTermValue} is null or ${t.payTermValue} between 1 and 3650)`,
+    ),
+    check(
+      "contact_customer_fields",
+      sql`${t.type} <> 'supplier' or (${t.creditLimit} is null and ${t.customerGroupId} is null)`,
+    ),
+    check("contact_credit_limit_nonneg", sql`${t.creditLimit} is null or ${t.creditLimit} >= 0`),
+    check(
+      "contact_default_is_customer",
+      sql`not ${t.isDefault} or (${t.type} = 'customer' and ${t.isActive})`,
+    ),
+  ],
+);
+
 export const auditEvent = pgTable(
   "audit_event",
   {

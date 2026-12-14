@@ -13,9 +13,9 @@ Kickoff 14-12-2026 (Asia/Dhaka). Baseline commit `ace8f6d` (README only). Branch
 | M01.GATE                                 | PASS (CI green on 98537f5)                           | docs/qa/M01.GATE.md | 98537f5     | 14-12-2026 |
 | M02.01 Users list + add/edit/disable     | PASS                                                 | docs/qa/M02.01.md   | 5c5ee16     | 14-12-2026 |
 | M02.02 Roles editor                      | PASS                                                 | docs/qa/M02.02.md   | 0f0cb2b     | 14-12-2026 |
-| M02.03 Sales commission agents (S01/S02) | PASS                                                 | docs/qa/M02.03.md   | this commit | 14-12-2026 |
-| M02.04 Suppliers / customers / groups    | PLANNED (next)                                       | —                   | —           | —          |
-| M02.GATE                                 | PLANNED                                              | —                   | —           | —          |
+| M02.03 Sales commission agents (S01/S02) | PASS                                                 | docs/qa/M02.03.md   | 05607f8     | 14-12-2026 |
+| M02.04 Suppliers / customers / groups    | PASS                                                 | docs/qa/M02.04.md   | this commit | 14-12-2026 |
+| M02.GATE                                 | PLANNED (next)                                       | —                   | —           | —          |
 
 Tracker note (14-12-2026): this file was not updated between M01.01 and M01.GATE; each slice's own QA doc
 was kept, and the table above was back-filled from those docs and the commit log. It is now updated per step.

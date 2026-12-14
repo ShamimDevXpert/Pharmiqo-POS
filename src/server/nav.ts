@@ -28,6 +28,30 @@ const NAV: (NavLink | NavGroup)[] = [
       { href: "/agents", labelKey: "nav.agents", icon: "agents", permission: "agents.view" },
     ],
   },
+  {
+    labelKey: "nav.contacts",
+    icon: "contacts",
+    children: [
+      {
+        href: "/suppliers",
+        labelKey: "nav.suppliers",
+        icon: "suppliers",
+        permission: "suppliers.view",
+      },
+      {
+        href: "/customers",
+        labelKey: "nav.customers",
+        icon: "customers",
+        permission: "customers.view",
+      },
+      {
+        href: "/customer-groups",
+        labelKey: "nav.customerGroups",
+        icon: "customerGroups",
+        permission: "customer_groups.manage",
+      },
+    ],
+  },
 ];
 
 /** Entries the staff member may use; a group with no permitted child is dropped. */

@@ -4,12 +4,20 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 
-/** Disable / Enable a staff member, with an in-page confirmation dialog for Disable. */
+/**
+ * Disable / Enable (staff) or Deactivate / Activate (contacts), with an in-page confirmation
+ * dialog before turning a record off.
+ */
 export function StatusButton(props: {
   id: string;
   name: string;
   active: boolean;
   updatedAt: string;
+  /** Defaults to the staff endpoint. */
+  endpoint?: string;
+  offLabel?: string;
+  onLabel?: string;
+  confirmText?: string;
 }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -20,7 +28,7 @@ export function StatusButton(props: {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/v1/users/${props.id}/status`, {
+      const res = await fetch(props.endpoint ?? `/api/v1/users/${props.id}/status`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ active: !props.active, expectedUpdatedAt: props.updatedAt }),
@@ -39,7 +47,9 @@ export function StatusButton(props: {
     }
   }
 
-  const label = props.active ? t("users.disable") : t("users.enable");
+  const label = props.active
+    ? (props.offLabel ?? t("users.disable"))
+    : (props.onLabel ?? t("users.enable"));
   return (
     <>
       <button
@@ -68,7 +78,7 @@ export function StatusButton(props: {
             {label}
           </h2>
           <p className="mt-2 text-sm text-muted">
-            {t("users.disableConfirm", { name: props.name })}
+            {props.confirmText ?? t("users.disableConfirm", { name: props.name })}
           </p>
           {error && (
             <p role="alert" className="mt-3 text-sm text-danger">

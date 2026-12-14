@@ -4,13 +4,17 @@
 import {
   BadgePercent,
   ChevronDown,
+  Contact,
+  Handshake,
   Home,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   ShieldCheck,
   UserCog,
+  UserRound,
   Users,
+  UsersRound,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -29,6 +33,10 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   roles: ShieldCheck,
   agents: BadgePercent,
   userManagement: UserCog,
+  contacts: Contact,
+  suppliers: Handshake,
+  customers: UserRound,
+  customerGroups: UsersRound,
 };
 const COLLAPSE_KEY = "pharmiqo.sidebarCollapsed";
 

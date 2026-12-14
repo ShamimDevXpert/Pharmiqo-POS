@@ -11,8 +11,9 @@ erDiagram
   branch ||--o{ membership_branch : ""
   user ||--o{ session : has
   organization ||--o{ audit_event : logs
-  organization ||--o{ supplier : has
-  organization ||--o{ customer : has
+  organization ||--o{ contact : "suppliers and customers"
+  organization ||--o{ customer_group : has
+  customer_group ||--o{ contact : "customers in"
   organization ||--o{ agent : has
   organization ||--o{ product : has
   product ||--o{ product_unit : "pack sizes"

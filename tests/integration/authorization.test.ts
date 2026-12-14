@@ -152,7 +152,11 @@ describe("GET /api/v1/me", () => {
     const { body } = await me(cookies["cashier_a"]!);
     expect(body.role.name).toBe("Cashier");
     expect(body.branches.map((b) => b.code)).toEqual(["A-NORTH"]);
-    expect(body.permissions).toEqual(["dashboard.view"]);
+    expect(body.permissions.sort()).toEqual([
+      "customers.manage",
+      "customers.view",
+      "dashboard.view",
+    ]);
   });
 
   it("staff with no branch grant get an empty list and no current branch", async () => {

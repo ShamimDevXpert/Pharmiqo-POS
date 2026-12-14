@@ -173,16 +173,19 @@ beforeAll(async () => {
   for (const b of await db.select().from(branch)) branchIds[b.code] = b.id;
   await db.update(branch).set({ isActive: false }).where(eq(branch.code, "A-OLD"));
 
-  // A non-owner who may manage users but holds only A-NORTH and few permissions.
+  // A non-owner who may manage users but holds only A-NORTH and few permissions (a superset of
+  // the default Cashier role, so Cashier is assignable and Manager is not).
   const [sup] = await db
     .insert(role)
     .values({ organizationId: orgA, name: "Supervisor" })
     .returning();
   await db.insert(rolePermission).values(
-    ["dashboard.view", "users.view", "users.manage"].map((permission) => ({
-      roleId: sup!.id,
-      permission,
-    })),
+    ["dashboard.view", "users.view", "users.manage", "customers.view", "customers.manage"].map(
+      (permission) => ({
+        roleId: sup!.id,
+        permission,
+      }),
+    ),
   );
   for (const r of await db.select().from(role))
     roleIds[`${r.organizationId === orgA ? "A" : "B"}:${r.name}`] = r.id;

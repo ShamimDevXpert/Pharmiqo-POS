@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type * as schema from "@/server/db/schema";
-import { branch, organization, role, rolePermission } from "@/server/db/schema";
+import { branch, contact, organization, role, rolePermission } from "@/server/db/schema";
 import { SYSTEM_ROLES } from "@/server/auth/permissions";
 
 type Db = PostgresJsDatabase<typeof schema>;
@@ -62,6 +62,22 @@ export async function ensureOrganization(
         .insert(branch)
         .values({ organizationId: org.id, ...b })
         .onConflictDoNothing();
+    }
+
+    // D26: every organization has one protected Walk-in Customer for POS cash sales.
+    const [walkIn] = await tx
+      .select({ id: contact.id })
+      .from(contact)
+      .where(and(eq(contact.organizationId, org.id), eq(contact.isDefault, true)));
+    if (!walkIn) {
+      await tx.insert(contact).values({
+        organizationId: org.id,
+        type: "customer",
+        kind: "individual",
+        code: "WALK-IN",
+        firstName: "Walk-in Customer",
+        isDefault: true,
+      });
     }
 
     return org;

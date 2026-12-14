@@ -29,6 +29,13 @@
       "when": 1797242195202,
       "tag": "0003_commission_agents",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797243160746,
+      "tag": "0004_contacts",
+      "breakpoints": true
     }
   ]
 }

@@ -236,11 +236,15 @@ describe("edit", () => {
     ).json()) as {
       permissions: string[];
     };
-    expect(before.permissions).toEqual(["dashboard.view"]);
+    expect(before.permissions.sort()).toEqual([
+      "customers.manage",
+      "customers.view",
+      "dashboard.view",
+    ]);
     const r = (await read(cookies["owner_a"]!, roleIds["A:Cashier"]!)).body;
     const res = await patch(cookies["owner_a"]!, r.id, {
       name: "Cashier",
-      permissions: ["dashboard.view", "users.view"],
+      permissions: ["dashboard.view", "customers.view", "customers.manage", "users.view"],
       expectedUpdatedAt: r.updatedAt,
     });
     expect(res.status).toBe(200);
@@ -249,7 +253,12 @@ describe("edit", () => {
     ).json()) as {
       permissions: string[];
     };
-    expect(after.permissions.sort()).toEqual(["dashboard.view", "users.view"]);
+    expect(after.permissions.sort()).toEqual([
+      "customers.manage",
+      "customers.view",
+      "dashboard.view",
+      "users.view",
+    ]);
     const [ev] = await db
       .select()
       .from(auditEvent)

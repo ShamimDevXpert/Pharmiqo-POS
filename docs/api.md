@@ -71,3 +71,21 @@ All need `roles.manage`. `GET /api/v1/roles` (`q`, `page`, `pageSize`, `dir`) �
 ## Sales commission agents (M02.03)
 
 `GET /api/v1/agents` (`agents.view`; `q`, `page`, `pageSize`, `sort` name/email/address/commission, `dir`). `POST /api/v1/agents` (`agents.manage`) `{prefix?, firstName, lastName?, email?, mobile?, address?, commissionPercent}` → `201`. `GET|PATCH|DELETE /api/v1/agents/:id` (PATCH needs `expectedUpdatedAt`; `409 STALE`). `GET /api/v1/agents/export?format=csv|xlsx`. `GET /api/v1/users/export` also accepts `format=xlsx`.
+
+## Contacts and customer groups (M02.04)
+
+Contact permissions depend on the contact's type: `suppliers.view|manage` for suppliers, `customers.view|manage` for customers, and both manage permissions for a contact of type `both`. A contact the caller may not view is `404`.
+
+| Method | Path                          | Notes                                                                                                                                                                                                          |
+| ------ | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/v1/contacts`            | `side` (supplier/customer, required), `q`, `status` (all/active/inactive), `group` (uuid or `none`, customers), `page`, `pageSize`, `sort` (code/name/business/email/added/creditLimit), `dir`                 |
+| POST   | `/api/v1/contacts`            | `{type, kind, code?, prefix?, firstName?, middleName?, lastName?, businessName?, mobile, alternateNumber?, email?, taxNumber?, address?, payTermValue?, payTermUnit?, creditLimit?, customerGroupId?}` → `201` |
+| GET    | `/api/v1/contacts/:id`        | Detail incl. `updatedAt` (concurrency token), `creditLimit` in poisha                                                                                                                                          |
+| PATCH  | `/api/v1/contacts/:id`        | Full form + `expectedUpdatedAt`. `409 STALE / CONTACT_ID_TAKEN / SYSTEM_CONTACT`                                                                                                                               |
+| PUT    | `/api/v1/contacts/:id/status` | `{active, expectedUpdatedAt}`                                                                                                                                                                                  |
+| DELETE | `/api/v1/contacts/:id`        | `204`; `409 CONTACT_IN_USE / SYSTEM_CONTACT`                                                                                                                                                                   |
+| GET    | `/api/v1/contacts/export`     | `side`, `format=csv                                                                                                                                                                                            | xlsx`, same filters and sort as the list, all pages |
+
+Form values are strings: `creditLimit` in taka with up to 2 decimals (`""` = no limit), `payTermValue` a whole number 1–3650 with `payTermUnit` `days|months`.
+
+Customer groups all need `customer_groups.manage`: `GET /api/v1/customer-groups` (`q`, `page`, `pageSize`, `sort` name/discount, `dir`), `POST` `{name, discountPercent}` → `201`, `GET|PATCH|DELETE /api/v1/customer-groups/:id` (PATCH needs `expectedUpdatedAt`), `GET /api/v1/customer-groups/export?format=csv|xlsx`. Errors: `409 GROUP_NAME_TAKEN | GROUP_IN_USE | STALE`.
