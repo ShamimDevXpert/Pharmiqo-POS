@@ -1,0 +1,31 @@
+/**
+ * Permission catalog. Keys are stored in role_permission.permission; the server checks them on
+ * every action (API and pages). Modules append their keys as they are built — a key exists only
+ * once the action it guards exists (no placeholder permissions).
+ */
+export const PERMISSIONS = {
+  "dashboard.view": { group: "Home", label: "View dashboard" },
+  "users.view": { group: "User management", label: "View users" },
+  "users.manage": { group: "User management", label: "Add, edit and disable users" },
+  "roles.manage": { group: "User management", label: "Manage roles and permissions" },
+  "branches.manage": { group: "Settings", label: "Manage business locations" },
+  "audit.view": { group: "Reports", label: "View activity log" },
+} as const satisfies Record<string, { group: string; label: string }>;
+
+export type Permission = keyof typeof PERMISSIONS;
+
+export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
+
+export function isPermission(value: string): value is Permission {
+  return Object.hasOwn(PERMISSIONS, value);
+}
+
+/** Built-in roles created for every organization. Owner always holds every permission. */
+export const SYSTEM_ROLES = {
+  Owner: { isSystem: true, permissions: ALL_PERMISSIONS },
+  Manager: {
+    isSystem: false,
+    permissions: ["dashboard.view", "users.view", "audit.view"] satisfies Permission[],
+  },
+  Cashier: { isSystem: false, permissions: ["dashboard.view"] satisfies Permission[] },
+} as const;

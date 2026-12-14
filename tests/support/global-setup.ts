@@ -1,5 +1,5 @@
-import { testDatabaseUrl } from "./test-db";
+import { resetTestDatabase } from "./db";
 
 export default async function setup() {
-  testDatabaseUrl(); // fail fast before any test touches a database
+  await resetTestDatabase(); // fresh schema from migrations for every integration run
 }

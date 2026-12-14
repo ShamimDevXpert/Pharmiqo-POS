@@ -1,2 +1,315 @@
-// Tables are added per slice (M01.02 onward). Migrations in /drizzle are the source of truth.
-export {};
+/**
+ * Database schema. Migrations generated from this file live in /drizzle and are the
+ * source of truth for deployed databases. Conventions:
+ *  - snake_case columns, uuid primary keys (auth tables use Better Auth string ids)
+ *  - instants are timestamptz (UTC); business dates are `date`
+ *  - money is bigint poisha, quantities are bigint base units (later slices)
+ *  - every tenant row carries organization_id
+ */
+import { relations, sql } from "drizzle-orm";
+import {
+  bigint,
+  bigserial,
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date());
+
+/* ------------------------------------------------------------------ */
+/* Better Auth core tables (field names fixed by Better Auth 1.7)       */
+/* ------------------------------------------------------------------ */
+
+export const user = pgTable("user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  username: text("username").unique(),
+  displayUsername: text("display_username"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const session = pgTable(
+  "session",
+  {
+    id: text("id").primaryKey(),
+    token: text("token").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("session_user_id_idx").on(t.userId)],
+);
+
+export const account = pgTable(
+  "account",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("account_user_id_idx").on(t.userId)],
+);
+
+export const verification = pgTable(
+  "verification",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("verification_identifier_idx").on(t.identifier)],
+);
+
+export const rateLimit = pgTable("rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+});
+
+/* ------------------------------------------------------------------ */
+/* Tenancy: organization → branches                                     */
+/* ------------------------------------------------------------------ */
+
+export const organization = pgTable("organization", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  nameBn: text("name_bn"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const branch = pgTable(
+  "branch",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    nameBn: text("name_bn"),
+    address: text("address"),
+    phone: text("phone"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("branch_org_code_uq").on(t.organizationId, sql`lower(${t.code})`),
+    uniqueIndex("branch_id_org_uq").on(t.id, t.organizationId),
+    check("branch_code_format", sql`${t.code} ~ '^[A-Za-z0-9-]{2,16}$'`),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Roles, permissions and memberships                                   */
+/* ------------------------------------------------------------------ */
+
+export const role = pgTable(
+  "role",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    /** System roles (Owner) cannot be edited or deleted. */
+    isSystem: boolean("is_system").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("role_org_name_uq").on(t.organizationId, sql`lower(${t.name})`),
+    uniqueIndex("role_id_org_uq").on(t.id, t.organizationId),
+  ],
+);
+
+export const rolePermission = pgTable(
+  "role_permission",
+  {
+    roleId: uuid("role_id")
+      .notNull()
+      .references(() => role.id, { onDelete: "cascade" }),
+    /** Permission key from src/server/auth/permissions.ts, e.g. "sales.create". */
+    permission: text("permission").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.roleId, t.permission] })],
+);
+
+export const membershipStatus = pgEnum("membership_status", ["active", "disabled"]);
+
+export const membership = pgTable(
+  "membership",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    roleId: uuid("role_id").notNull(),
+    status: membershipStatus("status").notNull().default("active"),
+    /** S23 "All Locations": access every current and future branch. */
+    allBranches: boolean("all_branches").notNull().default(false),
+    /** S23 "Max sales discount percent", in basis points (null = role default / none). */
+    maxDiscountBp: integer("max_discount_bp"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("membership_org_user_uq").on(t.organizationId, t.userId),
+    uniqueIndex("membership_id_org_uq").on(t.id, t.organizationId),
+    // A membership can only use a role of its own organization.
+    foreignKey({
+      name: "membership_role_same_org_fk",
+      columns: [t.roleId, t.organizationId],
+      foreignColumns: [role.id, role.organizationId],
+    }).onDelete("restrict"),
+    index("membership_user_idx").on(t.userId),
+    check(
+      "membership_max_discount_range",
+      sql`${t.maxDiscountBp} is null or (${t.maxDiscountBp} between 0 and 10000)`,
+    ),
+  ],
+);
+
+export const membershipBranch = pgTable(
+  "membership_branch",
+  {
+    organizationId: uuid("organization_id").notNull(),
+    membershipId: uuid("membership_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.membershipId, t.branchId] }),
+    // Both sides must belong to the same organization (cross-tenant grants are impossible).
+    foreignKey({
+      name: "membership_branch_membership_fk",
+      columns: [t.membershipId, t.organizationId],
+      foreignColumns: [membership.id, membership.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "membership_branch_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Audit (append-only; UPDATE/DELETE blocked by trigger in migration)   */
+/* ------------------------------------------------------------------ */
+
+export const auditEvent = pgTable(
+  "audit_event",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    organizationId: uuid("organization_id").references(() => organization.id, {
+      onDelete: "restrict",
+    }),
+    branchId: uuid("branch_id").references(() => branch.id, { onDelete: "restrict" }),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "restrict" }),
+    action: text("action").notNull(),
+    entityType: text("entity_type"),
+    entityId: text("entity_id"),
+    data: jsonb("data").$type<Record<string, unknown>>(),
+    ipAddress: text("ip_address"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("audit_event_org_created_idx").on(t.organizationId, t.createdAt),
+    index("audit_event_entity_idx").on(t.entityType, t.entityId),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Relations                                                            */
+/* ------------------------------------------------------------------ */
+
+export const userRelations = relations(user, ({ many }) => ({
+  sessions: many(session),
+  accounts: many(account),
+  memberships: many(membership),
+}));
+export const sessionRelations = relations(session, ({ one }) => ({
+  user: one(user, { fields: [session.userId], references: [user.id] }),
+}));
+export const accountRelations = relations(account, ({ one }) => ({
+  user: one(user, { fields: [account.userId], references: [user.id] }),
+}));
+export const organizationRelations = relations(organization, ({ many }) => ({
+  branches: many(branch),
+  roles: many(role),
+  memberships: many(membership),
+}));
+export const branchRelations = relations(branch, ({ one }) => ({
+  organization: one(organization, {
+    fields: [branch.organizationId],
+    references: [organization.id],
+  }),
+}));
+export const roleRelations = relations(role, ({ one, many }) => ({
+  organization: one(organization, { fields: [role.organizationId], references: [organization.id] }),
+  permissions: many(rolePermission),
+}));
+export const rolePermissionRelations = relations(rolePermission, ({ one }) => ({
+  role: one(role, { fields: [rolePermission.roleId], references: [role.id] }),
+}));
+export const membershipRelations = relations(membership, ({ one, many }) => ({
+  user: one(user, { fields: [membership.userId], references: [user.id] }),
+  role: one(role, { fields: [membership.roleId], references: [role.id] }),
+  organization: one(organization, {
+    fields: [membership.organizationId],
+    references: [organization.id],
+  }),
+  branches: many(membershipBranch),
+}));
+export const membershipBranchRelations = relations(membershipBranch, ({ one }) => ({
+  membership: one(membership, {
+    fields: [membershipBranch.membershipId],
+    references: [membership.id],
+  }),
+  branch: one(branch, { fields: [membershipBranch.branchId], references: [branch.id] }),
+}));

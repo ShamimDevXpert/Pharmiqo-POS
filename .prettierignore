@@ -3,3 +3,7 @@ package-lock.json
 .next
 node_modules
 public
+results.sarif
+qa-artifacts
+test-results
+playwright-report
