@@ -2,25 +2,25 @@
 
 Kickoff 14-12-2026 (Asia/Dhaka). Baseline commit `ace8f6d` (README only). Branch `claude/project-thread-8jhtav`, PR #1.
 
-| Gate                                     | State                                                | Evidence                 | Commit  | Updated    |
-| ---------------------------------------- | ---------------------------------------------------- | ------------------------ | ------- | ---------- |
-| M00 Discovery                            | PASS (with 4 unreadable images logged, non-blocking) | docs/qa/M00.md           | b85652d | 14-12-2026 |
-| M01.01 Scaffold + DB + CI                | PASS                                                 | docs/qa/M01.01.md        | 007e922 | 14-12-2026 |
-| M01.02 Core schema + seed                | PASS                                                 | docs/qa/M01.02.md        | ea26eba | 14-12-2026 |
-| M01.03 Auth                              | PASS                                                 | docs/qa/M01.03.md        | 6bce15f | 14-12-2026 |
-| M01.04 Authorization + branch scope      | PASS                                                 | docs/qa/M01.04.md        | 1f3b76b | 14-12-2026 |
-| M01.05 App shell + dashboard             | PASS                                                 | docs/qa/M01.05.md        | f340e38 | 14-12-2026 |
-| M01.GATE                                 | PASS locally; CI fix pushed (see gate doc)           | docs/qa/M01.GATE.md      | 9ce81ee | 14-12-2026 |
-| M02.01 Users list + add/edit/disable     | IN PROGRESS                                          | docs/qa/M02.01.md (plan) | —       | 14-12-2026 |
-| M02.02 Roles editor                      | PLANNED                                              | —                        | —       | —          |
-| M02.03 Sales commission agents (S01/S02) | PLANNED                                              | —                        | —       | —          |
-| M02.04 Suppliers / customers / groups    | PLANNED                                              | —                        | —       | —          |
-| M02.GATE                                 | PLANNED                                              | —                        | —       | —          |
+| Gate                                     | State                                                | Evidence            | Commit      | Updated    |
+| ---------------------------------------- | ---------------------------------------------------- | ------------------- | ----------- | ---------- |
+| M00 Discovery                            | PASS (with 4 unreadable images logged, non-blocking) | docs/qa/M00.md      | b85652d     | 14-12-2026 |
+| M01.01 Scaffold + DB + CI                | PASS                                                 | docs/qa/M01.01.md   | 007e922     | 14-12-2026 |
+| M01.02 Core schema + seed                | PASS                                                 | docs/qa/M01.02.md   | ea26eba     | 14-12-2026 |
+| M01.03 Auth                              | PASS                                                 | docs/qa/M01.03.md   | 6bce15f     | 14-12-2026 |
+| M01.04 Authorization + branch scope      | PASS                                                 | docs/qa/M01.04.md   | 1f3b76b     | 14-12-2026 |
+| M01.05 App shell + dashboard             | PASS                                                 | docs/qa/M01.05.md   | f340e38     | 14-12-2026 |
+| M01.GATE                                 | PASS (CI green on 98537f5)                           | docs/qa/M01.GATE.md | 98537f5     | 14-12-2026 |
+| M02.01 Users list + add/edit/disable     | PASS                                                 | docs/qa/M02.01.md   | this commit | 14-12-2026 |
+| M02.02 Roles editor                      | PLANNED (next)                                       | —                   | —           | —          |
+| M02.03 Sales commission agents (S01/S02) | PLANNED                                              | —                   | —           | —          |
+| M02.04 Suppliers / customers / groups    | PLANNED                                              | —                   | —           | —          |
+| M02.GATE                                 | PLANNED                                              | —                   | —           | —          |
 
 Tracker note (14-12-2026): this file was not updated between M01.01 and M01.GATE; each slice's own QA doc
 was kept, and the table above was back-filled from those docs and the commit log. It is now updated per step.
 
 CI note: GitHub Actions failed on 1f3b76b and f340e38 (integration tests hard-coded an origin that differed
-from CI's `BETTER_AUTH_URL`); fixed in 9ce81ee. Local runs had passed.
+from CI's `BETTER_AUTH_URL`); fixed in 9ce81ee; a docs formatting slip then failed 9ce81ee and was fixed in 98537f5 (green).
 
 Open owner questions: Q1–Q8 in decisions.md (defaults in use).

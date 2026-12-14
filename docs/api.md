@@ -47,3 +47,19 @@ Any signed-in staff. Body `{"branchId": "uuid"}`. Sets the `pharmiqo.branch` coo
 ### Auth (Better Auth, `/api/auth/*`)
 
 `POST /sign-in/username` `{username, password}` · `POST /sign-in/email` `{email, password}` · `POST /sign-out` · `GET /get-session`. Sign-up is disabled. Sign-in is limited to `AUTH_SIGNIN_RATE_MAX` (default 10) attempts per IP per minute → `429`. A disabled staff member gets `403 {"code":"ACCOUNT_DISABLED"}`.
+
+## Users (M02.01)
+
+All bodies and errors use the uniform shape. Writes need `users.manage`; reads need `users.view`. Every query is scoped to the caller's organization; another organization's id is `404`.
+
+| Method | Path                       | Notes                                                                                                                                                                            |
+| ------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/v1/users`            | `q`, `page`, `pageSize` (10/25/50/100), `sort` (username/name/role/email/status), `dir`, `status` (all/active/disabled) → `{items,total,page,pageSize}`                          |
+| POST   | `/api/v1/users`            | Create (S23 fields). `201 {id, username}`. `409 EMAIL_TAKEN/USERNAME_TAKEN`, `403 ROLE_ESCALATION/BRANCH_ESCALATION`, `422`                                                      |
+| GET    | `/api/v1/users/:id`        | Detail incl. `updatedAt` (concurrency token), `hasPassword`                                                                                                                      |
+| PATCH  | `/api/v1/users/:id`        | Full form + `expectedUpdatedAt`. Blank password keeps it; a new one ends the user's sessions. `409 STALE/LAST_OWNER`, `403 SELF_CHANGE/OWNER_PROTECTED`, `422 PASSWORD_REQUIRED` |
+| PUT    | `/api/v1/users/:id/status` | `{active, expectedUpdatedAt}`. Disable ends all sessions at once                                                                                                                 |
+| GET    | `/api/v1/users/export`     | CSV (UTF-8 BOM, formula cells neutralised), same filters as the list, all pages                                                                                                  |
+| GET    | `/api/v1/users/options`    | Roles and locations the caller may assign                                                                                                                                        |
+
+Percent fields are strings `"0"`–`"100"` with up to 2 decimals and are stored as basis points.

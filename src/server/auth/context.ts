@@ -22,7 +22,9 @@ export type StaffContext = {
   sessionId: string;
   organization: { id: string; name: string; nameBn: string | null };
   membershipId: string;
-  role: { id: string; name: string };
+  /** S23 "All Locations": every current and future active branch. */
+  allBranches: boolean;
+  role: { id: string; name: string; isSystem: boolean };
   permissions: ReadonlySet<Permission>;
   /** Active branches this staff member may work in, ordered by name (first one is the default). */
   branches: BranchSummary[];
@@ -61,6 +63,7 @@ export async function loadStaffContext(
       maxDiscountBp: membership.maxDiscountBp,
       roleId: role.id,
       roleName: role.name,
+      roleIsSystem: role.isSystem,
       orgId: organization.id,
       orgName: organization.name,
       orgNameBn: organization.nameBn,
@@ -68,7 +71,13 @@ export async function loadStaffContext(
     .from(membership)
     .innerJoin(role, eq(role.id, membership.roleId))
     .innerJoin(organization, eq(organization.id, membership.organizationId))
-    .where(and(eq(membership.userId, s.user.id), eq(membership.status, "active")))
+    .where(
+      and(
+        eq(membership.userId, s.user.id),
+        eq(membership.status, "active"),
+        eq(membership.loginEnabled, true),
+      ),
+    )
     .limit(1);
   if (!m) return null;
 
@@ -115,7 +124,8 @@ export async function loadStaffContext(
     sessionId: s.session.id,
     organization: { id: m.orgId, name: m.orgName, nameBn: m.orgNameBn },
     membershipId: m.membershipId,
-    role: { id: m.roleId, name: m.roleName },
+    allBranches: m.allBranches,
+    role: { id: m.roleId, name: m.roleName, isSystem: m.roleIsSystem },
     permissions: new Set(perms.map((p) => p.permission).filter(isPermission)),
     branches,
     currentBranch,

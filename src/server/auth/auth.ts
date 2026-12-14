@@ -62,13 +62,17 @@ function createAuth() {
     databaseHooks: {
       session: {
         create: {
-          // Only staff with an active membership may obtain a session.
+          // Only staff with an active membership that allows login may obtain a session.
           before: async (s) => {
             const active = await db
               .select({ id: schema.membership.id })
               .from(schema.membership)
               .where(
-                and(eq(schema.membership.userId, s.userId), eq(schema.membership.status, "active")),
+                and(
+                  eq(schema.membership.userId, s.userId),
+                  eq(schema.membership.status, "active"),
+                  eq(schema.membership.loginEnabled, true),
+                ),
               )
               .limit(1);
             if (active.length === 0) {

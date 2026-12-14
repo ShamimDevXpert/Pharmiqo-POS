@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq, sql as dsql } from "drizzle-orm";
 import {
@@ -50,7 +51,11 @@ describe("migrations", () => {
   it("re-running is a no-op", async () => {
     await runMigrations(testDatabaseUrl());
     const rows = await sql`select count(*)::int as n from drizzle.__drizzle_migrations`;
-    expect(rows[0]?.n).toBe(2);
+    const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as {
+      entries: unknown[];
+    };
+    expect(journal.entries.length).toBeGreaterThanOrEqual(3);
+    expect(rows[0]?.n).toBe(journal.entries.length);
   });
 });
 

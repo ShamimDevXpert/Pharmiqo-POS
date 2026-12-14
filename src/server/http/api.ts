@@ -8,6 +8,7 @@ import {
   type StaffContext,
 } from "@/server/auth/context";
 import type { Permission } from "@/server/auth/permissions";
+import { DomainError } from "@/server/domain/errors";
 import { env } from "@/server/env";
 
 export type ApiErrorBody = { error: { code: string; message: string; details?: unknown } };
@@ -67,6 +68,8 @@ export function apiRoute<P = Record<string, string>>(
       return res;
     } catch (err) {
       if (err instanceof AuthError) return apiError(err.status, err.code, err.message);
+      if (err instanceof DomainError)
+        return apiError(err.status, err.code, err.message, err.details);
       if (err instanceof ZodError) {
         return apiError(
           422,

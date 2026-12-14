@@ -23,6 +23,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  varchar,
 } from "drizzle-orm/pg-core";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -195,6 +196,15 @@ export const membership = pgTable(
     allBranches: boolean("all_branches").notNull().default(false),
     /** S23 "Max sales discount percent", in basis points (null = role default / none). */
     maxDiscountBp: integer("max_discount_bp"),
+    /** S23 "Allow login": when false the person is a staff record only and cannot obtain a session. */
+    loginEnabled: boolean("login_enabled").notNull().default(true),
+    /** S23 profile fields (per organization). */
+    prefix: varchar("prefix", { length: 16 }),
+    firstName: varchar("first_name", { length: 60 }).notNull().default(""),
+    lastName: varchar("last_name", { length: 60 }),
+    mobile: varchar("mobile", { length: 20 }),
+    /** S23 "Sales Commission Percentage", basis points (report-only, Q3). */
+    commissionBp: integer("commission_bp").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -212,6 +222,7 @@ export const membership = pgTable(
       "membership_max_discount_range",
       sql`${t.maxDiscountBp} is null or (${t.maxDiscountBp} between 0 and 10000)`,
     ),
+    check("membership_commission_range", sql`${t.commissionBp} between 0 and 10000`),
   ],
 );
 

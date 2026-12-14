@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- static SVG logos */
-import { Home, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { Home, Menu, PanelLeftClose, PanelLeftOpen, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -10,9 +10,9 @@ import { BranchSwitcher, type BranchOption } from "./branch-switcher";
 import { OfflineBanner } from "./offline-banner";
 import { UserMenu } from "./user-menu";
 
-export type ShellNavItem = { href: string; labelKey: MessageKey; icon: "home" };
+export type ShellNavItem = { href: string; labelKey: MessageKey; icon: "home" | "users" };
 
-const ICONS = { home: Home } as const;
+const ICONS = { home: Home, users: Users } as const;
 const COLLAPSE_KEY = "pharmiqo.sidebarCollapsed";
 
 function subscribeStorage(cb: () => void) {
@@ -89,7 +89,7 @@ export function AppShell(props: {
     <div className="flex min-h-dvh">
       {/* Desktop sidebar */}
       <aside
-        className={`sticky top-0 hidden h-dvh shrink-0 flex-col bg-navy text-white lg:flex ${
+        className={`sticky top-0 hidden h-dvh shrink-0 flex-col bg-navy text-white lg:flex print:!hidden ${
           collapsed ? "w-[72px]" : "w-60"
         }`}
       >
@@ -155,7 +155,7 @@ export function AppShell(props: {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 bg-navy text-white">
+        <header className="sticky top-0 z-30 bg-navy text-white print:hidden">
           <div className="flex h-16 items-center gap-2 px-3 sm:px-4">
             <button
               type="button"
@@ -203,7 +203,7 @@ export function AppShell(props: {
           <div aria-hidden className="bg-aurora h-0.5" />
         </header>
         <OfflineBanner />
-        <main id="main" className="flex-1 bg-workspace px-3 py-5 sm:px-6">
+        <main id="main" className="flex-1 bg-workspace px-3 py-5 sm:px-6 print:bg-white print:p-0">
           {props.children}
         </main>
         <footer className="bg-workspace px-6 pb-4 text-xs text-muted">
