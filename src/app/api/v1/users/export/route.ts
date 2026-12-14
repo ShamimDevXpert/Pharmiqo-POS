@@ -1,16 +1,20 @@
-import { toCsv } from "@/lib/csv";
-import { businessDate } from "@/lib/dates";
 import { UserListQuery } from "@/lib/validation/users";
 import { listStaff } from "@/server/domain/users";
 import { apiRoute } from "@/server/http/api";
+import { exportFormat, exportResponse } from "@/server/http/export";
 
 export const dynamic = "force-dynamic";
 
-/** GET /api/v1/users/export?format=csv — same filter/sort as the list, all pages. */
+/** GET /api/v1/users/export?format=csv|xlsx — same filter/sort as the list, all pages. */
 export const GET = apiRoute({ permission: "users.view" }, async ({ request, ctx }) => {
-  const q = UserListQuery.parse(Object.fromEntries(new URL(request.url).searchParams));
+  const params = Object.fromEntries(new URL(request.url).searchParams);
+  delete params.format;
+  const q = UserListQuery.parse(params);
   const { items } = await listStaff(ctx, q, { all: true });
-  const csv = toCsv(
+  return exportResponse(
+    exportFormat(request.url),
+    "users",
+    "Users",
     ["Username", "Name", "Role", "Email", "Mobile", "Status", "Login", "Locations"],
     items.map((u) => [
       u.username,
@@ -23,10 +27,4 @@ export const GET = apiRoute({ permission: "users.view" }, async ({ request, ctx 
       u.allBranches ? "All locations" : u.branches.map((b) => b.code).join(" "),
     ]),
   );
-  return new Response(csv, {
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="users-${businessDate(new Date())}.csv"`,
-    },
-  });
 });

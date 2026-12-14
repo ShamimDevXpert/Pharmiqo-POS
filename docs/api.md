@@ -67,3 +67,7 @@ Percent fields are strings `"0"`–`"100"` with up to 2 decimals and are stored 
 ## Roles (M02.02)
 
 All need `roles.manage`. `GET /api/v1/roles` (`q`, `page`, `pageSize`, `dir`) → `{items:[{id,name,isSystem,userCount,manageable}], total, page, pageSize, catalog}`. `POST /api/v1/roles` `{name, permissions[]}` → `201 {id}`. `GET /api/v1/roles/:id`. `PATCH /api/v1/roles/:id` `{name, permissions[], expectedUpdatedAt}`. `DELETE /api/v1/roles/:id` → `204`. Errors: `409 ROLE_NAME_TAKEN | ROLE_IN_USE | STALE`, `403 SYSTEM_ROLE | OWN_ROLE | ROLE_ESCALATION`, `422 VALIDATION`.
+
+## Sales commission agents (M02.03)
+
+`GET /api/v1/agents` (`agents.view`; `q`, `page`, `pageSize`, `sort` name/email/address/commission, `dir`). `POST /api/v1/agents` (`agents.manage`) `{prefix?, firstName, lastName?, email?, mobile?, address?, commissionPercent}` → `201`. `GET|PATCH|DELETE /api/v1/agents/:id` (PATCH needs `expectedUpdatedAt`; `409 STALE`). `GET /api/v1/agents/export?format=csv|xlsx`. `GET /api/v1/users/export` also accepts `format=xlsx`.

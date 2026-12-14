@@ -1,4 +1,12 @@
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Plus, Search } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Download,
+  FileSpreadsheet,
+  Plus,
+  Search,
+} from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Forbidden } from "@/components/forbidden";
@@ -47,11 +55,11 @@ export default async function UsersPage(props: {
     const s = p.toString();
     return s ? `/users?${s}` : "/users";
   };
-  const exportHref = (() => {
-    const p = new URLSearchParams({ sort: q.sort, dir: q.dir, status: q.status });
+  const exportHref = (format: "csv" | "xlsx") => {
+    const p = new URLSearchParams({ format, sort: q.sort, dir: q.dir, status: q.status });
     if (q.q) p.set("q", q.q);
     return `/api/v1/users/export?${p.toString()}`;
-  })();
+  };
 
   const from = data.total === 0 ? 0 : (q.page - 1) * q.pageSize + 1;
   const to = Math.min(q.page * q.pageSize, data.total);
@@ -82,11 +90,18 @@ export default async function UsersPage(props: {
           <PageSizeSelect value={q.pageSize} />
           <div className="flex flex-wrap gap-2">
             <a
-              href={exportHref}
+              href={exportHref("csv")}
               className="flex h-9 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-sm hover:bg-slate-50"
             >
               <Download aria-hidden className="size-4" />
               {t("common.exportCsv")}
+            </a>
+            <a
+              href={exportHref("xlsx")}
+              className="flex h-9 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-sm hover:bg-slate-50"
+            >
+              <FileSpreadsheet aria-hidden className="size-4" />
+              {t("common.exportExcel")}
             </a>
             <PrintButton />
             <ColumnVisibility

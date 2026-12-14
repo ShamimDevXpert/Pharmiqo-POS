@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { openNav, signIn } from "./helpers";
 
 const isDesktop = (name: string) => name.startsWith("desktop");
 
@@ -24,12 +24,7 @@ test.describe("roles (M02.02)", () => {
     const tag = info.project.name.replace(/-/g, "_");
     const roleName = `Viewer ${tag}`;
     await signIn(page, "owner");
-    if (!isDesktop(info.project.name))
-      await page.getByRole("button", { name: "Open menu" }).click();
-    await page
-      .getByRole("navigation", { name: "Main navigation" })
-      .getByRole("link", { name: "Roles" })
-      .click();
+    await openNav(page, "User Management", "Roles", isDesktop(info.project.name));
     await expect(page).toHaveURL(/\/roles$/);
     const table = page.locator("table");
     await expect(table.locator("tbody tr").first()).toContainText("Owner");
@@ -88,6 +83,7 @@ test.describe("roles (M02.02)", () => {
     await p2.getByLabel("Password").fill("Role-Viewer-1");
     await p2.getByRole("button", { name: "Sign in" }).click();
     const nav = p2.getByRole("navigation", { name: "Main navigation" });
+    await nav.getByRole("button", { name: "User Management" }).click();
     await expect(nav.getByRole("link", { name: "Users" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Roles" })).toHaveCount(0);
     await p2.goto("/users");

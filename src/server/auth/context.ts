@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { getAuth } from "@/server/auth/auth";
-import { isPermission, type Permission } from "@/server/auth/permissions";
+import { ALL_PERMISSIONS, isPermission, type Permission } from "@/server/auth/permissions";
 import { getDb } from "@/server/db/client";
 import {
   branch,
@@ -126,7 +126,10 @@ export async function loadStaffContext(
     membershipId: m.membershipId,
     allBranches: m.allBranches,
     role: { id: m.roleId, name: m.roleName, isSystem: m.roleIsSystem },
-    permissions: new Set(perms.map((p) => p.permission).filter(isPermission)),
+    // The system (Owner) role always holds every permission, including ones added by later releases.
+    permissions: m.roleIsSystem
+      ? new Set(ALL_PERMISSIONS)
+      : new Set(perms.map((p) => p.permission).filter(isPermission)),
     branches,
     currentBranch,
     maxDiscountBp: m.maxDiscountBp,

@@ -8,6 +8,11 @@ export const PERMISSIONS = {
   "users.view": { group: "User management", label: "View users" },
   "users.manage": { group: "User management", label: "Add, edit and disable users" },
   "roles.manage": { group: "User management", label: "Manage roles and permissions" },
+  "agents.view": { group: "User management", label: "View sales commission agents" },
+  "agents.manage": {
+    group: "User management",
+    label: "Add, edit and delete sales commission agents",
+  },
   // Reserved for screens that are not built yet (M09 settings, M08 reports). Not offered in the
   // role editor until their screen exists, so no role appears to grant a feature that is missing.
   "branches.manage": { group: "Settings", label: "Manage business locations", ready: false },

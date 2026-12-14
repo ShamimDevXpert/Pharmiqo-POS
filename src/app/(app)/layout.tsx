@@ -9,7 +9,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const ctx = await requireStaff();
   return (
     <AppShell
-      nav={navFor(ctx).map(({ href, labelKey, icon }) => ({ href, labelKey, icon }))}
+      nav={navFor(ctx)}
       user={{ name: ctx.user.name, email: ctx.user.email }}
       roleName={ctx.role.name}
       organizationName={ctx.organization.name}

@@ -1,23 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_PASSWORD } from "./fixtures";
-import { signIn } from "./helpers";
+import { openNav, signIn } from "./helpers";
 
 const isDesktop = (name: string) => name.startsWith("desktop");
 
 async function gotoUsers(page: Page, projectName: string) {
-  if (isDesktop(projectName)) {
-    await page
-      .getByRole("navigation", { name: "Main navigation" })
-      .getByRole("link", { name: "Users" })
-      .click();
-  } else {
-    await page.getByRole("button", { name: "Open menu" }).click();
-    await page
-      .getByRole("navigation", { name: "Main navigation" })
-      .getByRole("link", { name: "Users" })
-      .click();
-  }
+  await openNav(page, "User Management", "Users", isDesktop(projectName));
   await expect(page).toHaveURL(/\/users$/);
 }
 

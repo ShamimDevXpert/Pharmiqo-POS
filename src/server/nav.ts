@@ -2,22 +2,46 @@ import "server-only";
 import type { StaffContext } from "@/server/auth/context";
 import type { Permission } from "@/server/auth/permissions";
 import type { MessageKey } from "@/lib/i18n";
+import type { ShellNavEntry } from "@/components/shell/nav-types";
 
-export type NavIcon = "home" | "users" | "roles";
-
-export type NavItem = { href: string; labelKey: MessageKey; icon: NavIcon; permission: Permission };
+type NavLink = {
+  href: string;
+  labelKey: MessageKey;
+  icon: ShellNavEntry["icon"];
+  permission: Permission;
+};
+type NavGroup = { labelKey: MessageKey; icon: ShellNavEntry["icon"]; children: NavLink[] };
 
 /**
  * Sidebar in reference order (S20): Home, User Management, Contacts, Products, Purchases, Sell,
  * Stock Transfers, Stock Adjustment, Expenses, Reports, Notification Templates, User Manual, Settings.
  * An entry is added here only when its module has passed QA — unreleased modules are not shown.
  */
-const NAV: NavItem[] = [
+const NAV: (NavLink | NavGroup)[] = [
   { href: "/dashboard", labelKey: "nav.home", icon: "home", permission: "dashboard.view" },
-  { href: "/users", labelKey: "nav.users", icon: "users", permission: "users.view" },
-  { href: "/roles", labelKey: "nav.roles", icon: "roles", permission: "roles.manage" },
+  {
+    labelKey: "nav.userManagement",
+    icon: "userManagement",
+    children: [
+      { href: "/users", labelKey: "nav.users", icon: "users", permission: "users.view" },
+      { href: "/roles", labelKey: "nav.roles", icon: "roles", permission: "roles.manage" },
+      { href: "/agents", labelKey: "nav.agents", icon: "agents", permission: "agents.view" },
+    ],
+  },
 ];
 
-export function navFor(ctx: StaffContext): NavItem[] {
-  return NAV.filter((item) => ctx.permissions.has(item.permission));
+/** Entries the staff member may use; a group with no permitted child is dropped. */
+export function navFor(ctx: StaffContext): ShellNavEntry[] {
+  const out: ShellNavEntry[] = [];
+  for (const e of NAV) {
+    if ("children" in e) {
+      const children = e.children
+        .filter((c) => ctx.permissions.has(c.permission))
+        .map(({ href, labelKey, icon }) => ({ href, labelKey, icon }));
+      if (children.length) out.push({ labelKey: e.labelKey, icon: e.icon, children });
+    } else if (ctx.permissions.has(e.permission)) {
+      out.push({ href: e.href, labelKey: e.labelKey, icon: e.icon });
+    }
+  }
+  return out;
 }

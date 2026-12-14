@@ -4,7 +4,13 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 
-export function DeleteRoleButton(props: { id: string; name: string }) {
+export function DeleteButton(props: {
+  id: string;
+  name: string;
+  endpoint: string;
+  confirmText: string;
+  afterHref: string;
+}) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
@@ -14,7 +20,7 @@ export function DeleteRoleButton(props: { id: string; name: string }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/v1/roles/${props.id}`, { method: "DELETE" });
+      const res = await fetch(props.endpoint, { method: "DELETE" });
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as {
           error?: { message?: string };
@@ -23,7 +29,7 @@ export function DeleteRoleButton(props: { id: string; name: string }) {
         return;
       }
       dialog.current?.close();
-      router.push("/roles?deleted=1");
+      router.push(props.afterHref);
       router.refresh();
     } finally {
       setBusy(false);
@@ -52,9 +58,7 @@ export function DeleteRoleButton(props: { id: string; name: string }) {
           <h2 id={`del-${props.id}`} className="text-base font-semibold text-navy">
             {t("common.delete")}
           </h2>
-          <p className="mt-2 text-sm text-muted">
-            {t("roles.deleteConfirm", { name: props.name })}
-          </p>
+          <p className="mt-2 text-sm text-muted">{props.confirmText}</p>
           {error && (
             <p role="alert" className="mt-3 text-sm text-danger">
               {error}

@@ -253,6 +253,33 @@ export const membershipBranch = pgTable(
 /* Audit (append-only; UPDATE/DELETE blocked by trigger in migration)   */
 /* ------------------------------------------------------------------ */
 
+/** S01/S02 sales commission agents: people paid commission on sales; not staff logins. */
+export const commissionAgent = pgTable(
+  "commission_agent",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    prefix: varchar("prefix", { length: 16 }),
+    firstName: varchar("first_name", { length: 60 }).notNull(),
+    lastName: varchar("last_name", { length: 60 }),
+    email: varchar("email", { length: 254 }),
+    /** Kept as text so leading zeros and +880 survive. */
+    mobile: varchar("mobile", { length: 20 }),
+    address: varchar("address", { length: 500 }),
+    commissionBp: integer("commission_bp").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("commission_agent_org_idx").on(t.organizationId),
+    // Lets later sales rows reference (agent, organization) so an agent cannot cross organizations.
+    uniqueIndex("commission_agent_id_org_uq").on(t.id, t.organizationId),
+    check("commission_agent_commission_range", sql`${t.commissionBp} between 0 and 10000`),
+  ],
+);
+
 export const auditEvent = pgTable(
   "audit_event",
   {

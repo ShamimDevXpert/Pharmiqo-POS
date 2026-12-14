@@ -16,3 +16,12 @@ export function dhakaToday(): string {
   const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
   return `${dd}-${mm}-${d.getUTCFullYear()}`;
 }
+
+/** Open a sidebar page that lives inside a collapsible group (opens the mobile drawer if needed). */
+export async function openNav(page: Page, group: string, link: string, isDesktop: boolean) {
+  if (!isDesktop) await page.getByRole("button", { name: "Open menu" }).click();
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const toggle = nav.getByRole("button", { name: group });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await nav.getByRole("link", { name: link }).click();
+}

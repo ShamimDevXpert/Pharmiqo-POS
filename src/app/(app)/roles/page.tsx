@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Plus, Search } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Forbidden } from "@/components/forbidden";
-import { DeleteRoleButton } from "@/components/roles/delete-role-button";
+import { DeleteButton } from "@/components/ui/delete-button";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { t } from "@/lib/i18n";
 import { RoleListQuery } from "@/lib/validation/roles";
@@ -156,7 +156,13 @@ export default async function RolesPage(props: {
                           {t("common.edit")}
                         </Link>
                         {r.userCount === 0 ? (
-                          <DeleteRoleButton id={r.id} name={r.name} />
+                          <DeleteButton
+                            id={r.id}
+                            name={r.name}
+                            endpoint={`/api/v1/roles/${r.id}`}
+                            confirmText={t("roles.deleteConfirm", { name: r.name })}
+                            afterHref="/roles?deleted=1"
+                          />
                         ) : (
                           <span className="self-center text-xs text-muted">
                             {t("roles.inUse", { count: String(r.userCount) })}

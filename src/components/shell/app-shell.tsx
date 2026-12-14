@@ -1,18 +1,35 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- static SVG logos */
-import { Home, Menu, PanelLeftClose, PanelLeftOpen, ShieldCheck, Users, X } from "lucide-react";
+import {
+  BadgePercent,
+  ChevronDown,
+  Home,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ShieldCheck,
+  UserCog,
+  Users,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { t, type MessageKey } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { BranchSwitcher, type BranchOption } from "./branch-switcher";
 import { OfflineBanner } from "./offline-banner";
 import { UserMenu } from "./user-menu";
 
-export type ShellNavItem = { href: string; labelKey: MessageKey; icon: "home" | "users" | "roles" };
+import type { ShellNavEntry, ShellNavIcon, ShellNavLink } from "./nav-types";
 
-const ICONS = { home: Home, users: Users, roles: ShieldCheck } as const;
+const ICONS: Record<ShellNavIcon, typeof Home> = {
+  home: Home,
+  users: Users,
+  roles: ShieldCheck,
+  agents: BadgePercent,
+  userManagement: UserCog,
+};
 const COLLAPSE_KEY = "pharmiqo.sidebarCollapsed";
 
 function subscribeStorage(cb: () => void) {
@@ -25,7 +42,7 @@ function subscribeStorage(cb: () => void) {
 }
 
 export function AppShell(props: {
-  nav: ShellNavItem[];
+  nav: ShellNavEntry[];
   user: { name: string; email: string };
   roleName: string;
   organizationName: string;
@@ -57,28 +74,68 @@ export function AppShell(props: {
     return () => window.removeEventListener("keydown", onKey);
   }, [mobileOpen]);
 
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+
+  const linkItem = (item: ShellNavLink, compact: boolean, nested: boolean) => {
+    const Icon = ICONS[item.icon];
+    const active = isActive(item.href);
+    const label = t(item.labelKey);
+    return (
+      <li key={item.href}>
+        <Link
+          href={item.href}
+          aria-current={active ? "page" : undefined}
+          onClick={() => setMobileOpen(false)}
+          title={compact ? label : undefined}
+          className={`flex items-center gap-3 rounded-md border-l-4 px-3 text-sm font-medium transition-colors ${
+            nested && !compact ? "h-10 pl-9" : "h-11"
+          } ${
+            active
+              ? "border-brand-cyan bg-navy-700 text-white"
+              : "border-transparent text-slate-300 hover:bg-navy-800 hover:text-white"
+          } ${compact ? "justify-center px-0" : ""}`}
+        >
+          <Icon aria-hidden className={`shrink-0 ${nested && !compact ? "size-4" : "size-5"}`} />
+          <span className={compact ? "sr-only" : ""}>{label}</span>
+        </Link>
+      </li>
+    );
+  };
+
   const navList = (compact: boolean) => (
     <ul className="flex flex-col gap-0.5 px-2">
-      {props.nav.map((item) => {
-        const Icon = ICONS[item.icon];
-        const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-        const label = t(item.labelKey);
+      {props.nav.map((entry) => {
+        if (!entry.children) return linkItem(entry, compact, false);
+        // Collapsed sidebar: show the group's pages as icons with tooltips.
+        if (compact) return entry.children.map((c) => linkItem(c, true, false));
+        const containsActive = entry.children.some((c) => isActive(c.href));
+        const open = openGroups[entry.labelKey] ?? containsActive;
+        const Icon = ICONS[entry.icon];
+        const id = `nav-${entry.labelKey.replace(/\W/g, "-")}`;
         return (
-          <li key={item.href}>
-            <Link
-              href={item.href}
-              aria-current={active ? "page" : undefined}
-              onClick={() => setMobileOpen(false)}
-              title={compact ? label : undefined}
-              className={`flex h-11 items-center gap-3 rounded-md border-l-4 px-3 text-sm font-medium transition-colors ${
-                active
-                  ? "border-brand-cyan bg-navy-700 text-white"
-                  : "border-transparent text-slate-300 hover:bg-navy-800 hover:text-white"
-              } ${compact ? "justify-center px-0" : ""}`}
+          <li key={entry.labelKey}>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={id}
+              onClick={() => setOpenGroups({ ...openGroups, [entry.labelKey]: !open })}
+              className={`flex h-11 w-full items-center gap-3 rounded-md border-l-4 border-transparent px-3 text-left text-sm font-medium transition-colors hover:bg-navy-800 hover:text-white ${
+                containsActive ? "text-white" : "text-slate-300"
+              }`}
             >
               <Icon aria-hidden className="size-5 shrink-0" />
-              <span className={compact ? "sr-only" : ""}>{label}</span>
-            </Link>
+              <span className="flex-1">{t(entry.labelKey)}</span>
+              <ChevronDown
+                aria-hidden
+                className={`size-4 transition-transform ${open ? "rotate-180" : ""}`}
+              />
+            </button>
+            {open && (
+              <ul id={id} className="mt-0.5 flex flex-col gap-0.5">
+                {entry.children.map((c) => linkItem(c, false, true))}
+              </ul>
+            )}
           </li>
         );
       })}
