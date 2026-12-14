@@ -410,7 +410,7 @@ describe("opening stock and the stock ledger (M04.01)", () => {
     ]);
     expect(full.batches.map((b) => [b.lotNumber, b.expiry, b.quantity, b.unitCost])).toEqual([
       ["OLD", "expired", 5, 80],
-      ["SOON", "soon", 6, 80],
+      ["SOON", "expired", 6, 80], // expires today: Q4 / D62
       ["L-1", "ok", 100, 80],
       ["RETRY", "ok", 7, 80],
       ["TWIN", "ok", 3, 80],

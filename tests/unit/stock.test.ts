@@ -39,7 +39,8 @@ describe("expiry as typed", () => {
     const today = "2026-12-14";
     expect(expiryState(null, today)).toBe("none");
     expect(expiryState("2026-12-13", today)).toBe("expired");
-    expect(expiryState("2026-12-14", today)).toBe("soon"); // usable on its last day
+    expect(expiryState("2026-12-14", today)).toBe("expired"); // Q4 / D62: expired from the morning of the date
+    expect(expiryState("2026-12-15", today)).toBe("soon");
     expect(expiryState("2027-03-14", today)).toBe("soon"); // day 90
     expect(expiryState("2027-03-15", today)).toBe("ok"); // day 91
   });

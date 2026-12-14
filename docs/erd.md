@@ -50,7 +50,9 @@ erDiagram
   cash_register ||--o{ sale : records
   sale ||--o{ sale_line : has
   sale_line ||--o{ sale_allocation : "lot allocation"
-  sale ||--o{ payment : tendered
+  sale ||--o{ sale_payment : "paid by"
+  cash_register ||--o{ sale_payment : "taken in"
+  batch ||--o{ sale_allocation : "sold from"
   sale ||--o{ sale_return : reversed
   cash_register ||--o{ cash_movement : has
   transfer ||--o{ transfer_line : has
@@ -60,7 +62,8 @@ erDiagram
 
 Invariants: money = bigint poisha; quantity = integer stock units (D35); `stock_movement` is the
 authoritative ledger (append-only), `stock_balance` is a cache reconciled against it;
-`sale` has unique `(organization_id, idempotency_key)` and unique `(branch_id, invoice_no)`;
+`sale` has unique `(organization_id, invoice_no)`; a retried posting is recognised by the shared
+`idempotency_key` table (D38);
 posted documents are immutable; reversals are linked compensating rows.
 A received `purchase` and its lines are refused any change by database triggers (D39);
 `purchase.total = subtotal − discount_amount` and `purchase_line.quantity = entered_quantity × pack_quantity`
@@ -75,3 +78,11 @@ per user and organization; a trigger allows exactly one change, the closing, whi
 figures as they were; a closed row is refused every change and no row is ever deleted. CHECK constraints
 keep an open row free of closing figures and a closed row complete. `expected_cash` is stored at closing. A closed row with
 `counted_cash < expected_cash` must carry a `closing_note` (CHECK, migration 0013).
+`sale`, `sale_line`, `sale_allocation` and `sale_payment` (D58–D63, migration 0014) are append-only by
+trigger. CHECK constraints keep `sale.total = subtotal − discount_amount`, the discount shapes, change only
+with cash tendered, `sale_line.quantity = entered_quantity × pack_quantity` and
+`line_total = quantity × unit_price − discount_amount`, and keep `return_credit` out of sale payments.
+Deferred constraint triggers check at commit that a sale's subtotal equals the sum of its lines (at least
+one), every line is fully allocated to batches of its own product, and the payments are not above the
+total. `sale_line` keeps the product name, unit name, pack size and list price as they were at posting;
+`sale_allocation` keeps the batch cost. Stock leaves through `stock_movement` type `sale`.

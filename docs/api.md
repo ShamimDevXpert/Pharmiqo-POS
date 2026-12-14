@@ -180,4 +180,20 @@ A register is one user's shift at one business location (D55). Amounts are poish
 - `GET /api/v1/registers/{id}` → `Register`; `404` for a register the caller may not see.
 - `POST /api/v1/registers/{id}/close` (own register with `pos.sell`, or `registers.manage` at the register's location) `{countedCash, cardSlips, cheques, note?}` → `200 Register`. Errors: `409 REGISTER_CLOSED`, `403`, `422` (also when the count is below the expected cash and `note` is empty: the shortage needs a reason).
 
-`Register`: `{id, status: open|closed, branchId, branchName, openedById, openedByName, openedAt, openingCash, openingNote, expectedCash, closedByName, closedAt, countedCash, difference, cardSlips, cheques, closingNote, mine}`. `expectedCash` is what the drawer should hold now (open) or held at closing (closed); `difference` = counted − expected, `null` while open.
+`Register`: `{id, status: open|closed, branchId, branchName, openedById, openedByName, openedAt, openingCash, openingNote, cashSales, expectedCash, closedByName, closedAt, countedCash, difference, cardSlips, cheques, closingNote, mine}`. `expectedCash` is what the drawer should hold now (open) or held at closing (closed); `difference` = counted − expected, `null` while open.
+`cashSales` is the cash kept from the shift's sales (after change); `expectedCash` = `openingCash` + `cashSales` (D64).
+
+## Sales (M05.02)
+
+A sale is posted in the caller's own open register (D58). Amounts are poisha in answers and taka text in requests; percentages are per cent text (`"10"`, `"2.5"`).
+
+- `POST /api/v1/sales` (`pos.sell`, header `Idempotency-Key` 16 to 64 characters) `{customerId?, lines: [{productId, unitId?, quantity, unitPrice?, discount?: {type: none|fixed|percent, value}}], discount?, payments?: [{method: cash|card|bkash|nagad|bank|cheque|other, amount, reference?}], note?}` → `201 {id, invoiceNo, total, paid, due, change}`; the same key and request again → `200` with the first answer and nothing posted. The server takes prices from the products, recalculates every total and chooses the lots first-expiry-first-out (D61). At most 100 lines and 6 payments.
+  - `409 REGISTER_REQUIRED` no open register; `403 BRANCH_ACCESS` the caller no longer works at the register's location.
+  - `409 INSUFFICIENT_STOCK` with `details: [{path: "lines.N.quantity", message: "Only 50 Tablet of X can be sold (8 more are expired)"}]`; nothing is posted.
+  - `403 PRICE_OVERRIDE` another price without `sales.price`; `403 DISCOUNT_NOT_ALLOWED` without `sales.discount`; `403 DISCOUNT_LIMIT` above the caller's personal maximum (D60).
+  - `409 CREDIT_LIMIT` with `details: {creditLimit, due, wanted}`.
+  - `409 IDEMPOTENCY_KEY_REUSED` the key was used for another request; `422` without a key or with one outside 16 to 64 characters.
+  - `422` with `details` per field: unknown or inactive product, a unit the product is not sold in, a customer that is not an active customer of the business, payments above the total, cash entered twice, an unpaid part for the Walk-in Customer.
+- `GET /api/v1/sales/{id}` (`pos.sell`: own sales; `sales.view`: every sale at the caller's locations; otherwise `404`) → `Sale`.
+
+`Sale`: `{id, invoiceNo, businessDate, soldAt, branchId, branchName, registerId, customerId, customerName, customerCode, customerMobile, soldByName, gross, lineDiscounts, subtotal, discountType, discountValue, discountAmount, total, cashTendered, change, paid, due, note, lines: [{id, lineNo, productId, productName, unitName, enteredQuantity, packQuantity, quantity, listPrice, unitPrice, discountType, discountValue, discountAmount, lineTotal, lots: [{batchId, lotNumber, expiryDate, quantity}]}], payments: [{id, method, amount, paidOn, reference}]}`. The cash payment is what was kept; `cashTendered` and `change` say what was handed over and given back.

@@ -343,7 +343,11 @@ describe("stock report, stock expiry and alerts (M04.05)", () => {
     expect(by.get("Seclo@Second")).toMatchObject({ quantity: 0, status: "out", value: 0 });
     expect(by.get("Zimax@Main")).toMatchObject({ quantity: 7, status: "ok", value: 7000 });
     expect(by.get("Dormant@Main")).toMatchObject({ quantity: 3, value: 300 });
-    expect(by.get("Edge@Second")).toMatchObject({ quantity: 5, nextExpiry: TODAY, expiry: "soon" });
+    expect(by.get("Edge@Second")).toMatchObject({
+      quantity: 5,
+      nextExpiry: TODAY,
+      expiry: "expired",
+    });
     expect(by.get("Empty@Main")).toMatchObject({
       quantity: 0,
       alertQuantity: 10,
@@ -491,7 +495,7 @@ describe("stock report, stock expiry and alerts (M04.05)", () => {
     expect(all.total).toBe(11);
     expect(all.items.map((r) => [r.lotNumber, r.daysLeft, r.expiry])).toEqual([
       ["NX", -3, "expired"],
-      ["E0", 0, "soon"],
+      ["E0", 0, "expired"],
       ["N1", 10, "soon"],
       ["E30", 30, "soon"],
       ["E31", 31, "soon"],
@@ -510,11 +514,11 @@ describe("stock report, stock expiry and alerts (M04.05)", () => {
     });
     const lots = async (query: string) =>
       (await expiry("owner_a", query)).items.map((r) => r.lotNumber);
-    expect(await lots("view=expired")).toEqual(["NX"]);
-    // The day of expiry itself is not yet expired.
-    expect(await lots("view=d30")).toEqual(["E0", "N1", "E30"]);
-    expect(await lots("view=d60")).toEqual(["E0", "N1", "E30", "E31", "Z1"]);
-    expect(await lots("view=d90")).toEqual(["E0", "N1", "E30", "E31", "Z1", "D1", "E90"]);
+    // Q4 / D62: a batch is expired from the morning of its expiry date.
+    expect(await lots("view=expired")).toEqual(["NX", "E0"]);
+    expect(await lots("view=d30")).toEqual(["N1", "E30"]);
+    expect(await lots("view=d60")).toEqual(["N1", "E30", "E31", "Z1"]);
+    expect(await lots("view=d90")).toEqual(["N1", "E30", "E31", "Z1", "D1", "E90"]);
     expect(await lots("view=none")).toEqual([null]);
     expect(await lots("view=attention")).toEqual([
       "NX",
@@ -577,9 +581,18 @@ describe("stock report, stock expiry and alerts (M04.05)", () => {
     expect(expLines[0]!.replace(/^﻿/, "")).toBe(
       "Product,SKU,Location,Stock Left,Unit,Lot Number,EXP Date,Days Left,Status",
     );
-    expect(expLines).toHaveLength(4);
-    expect(expLines[1]).toMatch(
-      new RegExp(`^Edge,[^,]+,Second,1,Tab,E0,${formatDisplayDate(TODAY)},0,Expires soon$`),
+    expect(expLines).toHaveLength(3);
+    expect(expLines[2]).toMatch(
+      new RegExp(`^Edge,[^,]+,Second,1,Tab,E30,${formatDisplayDate(inDays(30))},30,Expires soon$`),
+    );
+    const expired = await (
+      await exportExpiry(
+        req("GET", "/api/v1/stock/expiry/export?view=expired", { who: "owner_a" }),
+        noParams,
+      )
+    ).text();
+    expect(expired.trim().split(/\r?\n/)[2]).toMatch(
+      new RegExp(`^Edge,[^,]+,Second,1,Tab,E0,${formatDisplayDate(TODAY)},0,Expired$`),
     );
   });
 
@@ -593,7 +606,7 @@ describe("stock report, stock expiry and alerts (M04.05)", () => {
     const a2 = await stockAlerts(owner, branches.A2!);
     expect(a2.low.count).toBe((await report("owner_a", `view=alert&branch=${branches.A2}`)).total);
     expect(a2.low.count).toBe(3);
-    expect(a2.expiry).toMatchObject({ expired: 1, soon: 4 });
+    expect(a2.expiry).toMatchObject({ expired: 2, soon: 3 });
     // The dashboard's "View all" opens exactly what it counted.
     expect((await expiry("owner_a", `view=attention&branch=${branches.A2}`)).total).toBe(5);
     expect((await expiry("owner_a", `view=attention&branch=${branches.A1}`)).total).toBe(3);

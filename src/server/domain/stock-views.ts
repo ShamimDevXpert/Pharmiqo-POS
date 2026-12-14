@@ -270,14 +270,14 @@ export async function stockExpiry(
     gt(stockBalance.quantity, 0),
   ];
   productFilters(q, where);
-  if (q.view === "expired") where.push(sql`${batch.expiryDate} < ${today}::date`);
+  if (q.view === "expired") where.push(sql`${batch.expiryDate} <= ${today}::date`);
   if (q.view === "none") where.push(isNull(batch.expiryDate));
   if (q.view === "attention") {
     where.push(sql`${batch.expiryDate} <= ${plusDays(today, EXPIRY_SOON_DAYS)}::date`);
   }
   if (q.view === "d30" || q.view === "d60" || q.view === "d90") {
     where.push(
-      sql`${batch.expiryDate} >= ${today}::date and ${batch.expiryDate} <= ${plusDays(today, VIEW_DAYS[q.view])}::date`,
+      sql`${batch.expiryDate} > ${today}::date and ${batch.expiryDate} <= ${plusDays(today, VIEW_DAYS[q.view])}::date`,
     );
   }
   const dir = q.dir === "desc" ? desc : asc;

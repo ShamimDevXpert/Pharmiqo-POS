@@ -391,6 +391,7 @@ export const stockMovementType = pgEnum("stock_movement_type", [
   "opening_reversal",
   "purchase",
   "purchase_return",
+  "sale",
 ]);
 
 /** One receipt line: a quantity of one product with one lot, expiry and cost (D36). */
@@ -1200,6 +1201,220 @@ export const cashRegister = pgTable(
     check(
       "cash_register_shortage_reason",
       sql`${t.countedCash} is null or ${t.countedCash} >= ${t.expectedCash} or ${t.closingNote} is not null`,
+    ),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Sales (M05.02)                                                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A posted sale (D58). Written once, with its lines, allocations, stock movements and payments,
+ * in one transaction; never changed afterwards (triggers in migration 0014). Money is poisha.
+ */
+export const sale = pgTable(
+  "sale",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id").notNull(),
+    /** The cashier's open register the sale was posted in. */
+    registerId: uuid("register_id").notNull(),
+    invoiceNo: varchar("invoice_no", { length: 30 }).notNull(),
+    /** Calendar date of the business day (Asia/Dhaka). */
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    soldAt: timestamp("sold_at", { withTimezone: true }).notNull().defaultNow(),
+    customerId: uuid("customer_id").notNull(),
+    soldBy: text("sold_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    /** Sum of the lines after their own discounts. */
+    subtotal: bigint("subtotal", { mode: "number" }).notNull(),
+    discountType: discountType("discount_type").notNull().default("none"),
+    /** Poisha (fixed) or basis points (percent); 0 for none. */
+    discountValue: bigint("discount_value", { mode: "number" }).notNull().default(0),
+    discountAmount: bigint("discount_amount", { mode: "number" }).notNull().default(0),
+    total: bigint("total", { mode: "number" }).notNull(),
+    /** Cash handed over by the customer; null when no cash was tendered. */
+    cashTendered: bigint("cash_tendered", { mode: "number" }),
+    /** Cash given back; the cash payment row is stored net of it. */
+    changeGiven: bigint("change_given", { mode: "number" }).notNull().default(0),
+    note: varchar("note", { length: 300 }),
+  },
+  (t) => [
+    uniqueIndex("sale_id_org_uq").on(t.id, t.organizationId),
+    uniqueIndex("sale_org_invoice_uq").on(t.organizationId, t.invoiceNo),
+    index("sale_branch_date_idx").on(t.organizationId, t.branchId, t.businessDate),
+    index("sale_register_idx").on(t.registerId),
+    index("sale_customer_idx").on(t.organizationId, t.customerId),
+    foreignKey({
+      name: "sale_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_register_fk",
+      columns: [t.registerId, t.organizationId],
+      foreignColumns: [cashRegister.id, cashRegister.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_customer_fk",
+      columns: [t.customerId, t.organizationId],
+      foreignColumns: [contact.id, contact.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "sale_totals",
+      sql`${t.subtotal} >= 0 and ${t.discountAmount} between 0 and ${t.subtotal} and ${t.total} = ${t.subtotal} - ${t.discountAmount}`,
+    ),
+    check(
+      "sale_discount_shape",
+      sql`(${t.discountType} = 'none' and ${t.discountValue} = 0 and ${t.discountAmount} = 0) or (${t.discountType} = 'fixed' and ${t.discountValue} = ${t.discountAmount}) or (${t.discountType} = 'percent' and ${t.discountValue} between 0 and 10000)`,
+    ),
+    check(
+      "sale_change",
+      sql`${t.changeGiven} >= 0 and (${t.cashTendered} is null and ${t.changeGiven} = 0 or ${t.cashTendered} >= ${t.changeGiven})`,
+    ),
+    check("sale_note_present", sql`${t.note} is null or btrim(${t.note}) <> ''`),
+  ],
+);
+
+/** One product on a sale (D59, D60). Price and pack size are the values at the moment of sale. */
+export const saleLine = pgTable(
+  "sale_line",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    saleId: uuid("sale_id").notNull(),
+    lineNo: integer("line_no").notNull(),
+    productId: uuid("product_id").notNull(),
+    /** Names as sold, so that a reprint does not change when the product is renamed. */
+    productName: varchar("product_name", { length: 150 }).notNull(),
+    /** Unit the quantity was entered in: the stock unit or a pack size. */
+    unitName: varchar("unit_name", { length: 60 }).notNull(),
+    enteredQuantity: integer("entered_quantity").notNull(),
+    /** Stock units in one entered unit, as it was at posting. */
+    packQuantity: integer("pack_quantity").notNull(),
+    /** Stock units sold. */
+    quantity: integer("quantity").notNull(),
+    /** The product's price per stock unit at posting. */
+    listPrice: bigint("list_price", { mode: "number" }).notNull(),
+    /** The price per stock unit that was charged. */
+    unitPrice: bigint("unit_price", { mode: "number" }).notNull(),
+    discountType: discountType("discount_type").notNull().default("none"),
+    discountValue: bigint("discount_value", { mode: "number" }).notNull().default(0),
+    discountAmount: bigint("discount_amount", { mode: "number" }).notNull().default(0),
+    /** quantity × unit price − discount. */
+    lineTotal: bigint("line_total", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("sale_line_id_sale_uq").on(t.id, t.saleId),
+    uniqueIndex("sale_line_no_uq").on(t.saleId, t.lineNo),
+    index("sale_line_product_idx").on(t.organizationId, t.productId),
+    foreignKey({
+      name: "sale_line_sale_fk",
+      columns: [t.saleId, t.organizationId],
+      foreignColumns: [sale.id, sale.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_line_product_fk",
+      columns: [t.productId, t.organizationId],
+      foreignColumns: [product.id, product.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "sale_line_quantity",
+      sql`${t.enteredQuantity} > 0 and ${t.packQuantity} > 0 and ${t.quantity} = ${t.enteredQuantity} * ${t.packQuantity} and ${t.lineNo} > 0`,
+    ),
+    check(
+      "sale_line_totals",
+      sql`${t.unitPrice} >= 0 and ${t.listPrice} >= 0 and ${t.discountAmount} between 0 and ${t.quantity} * ${t.unitPrice} and ${t.lineTotal} = ${t.quantity} * ${t.unitPrice} - ${t.discountAmount}`,
+    ),
+    check(
+      "sale_line_discount_shape",
+      sql`(${t.discountType} = 'none' and ${t.discountValue} = 0 and ${t.discountAmount} = 0) or (${t.discountType} = 'fixed' and ${t.discountValue} = ${t.discountAmount}) or (${t.discountType} = 'percent' and ${t.discountValue} between 0 and 10000)`,
+    ),
+  ],
+);
+
+/** Which batch the units of a line came out of (D61), with the batch cost at that moment. */
+export const saleAllocation = pgTable(
+  "sale_allocation",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    saleId: uuid("sale_id").notNull(),
+    saleLineId: uuid("sale_line_id").notNull(),
+    productId: uuid("product_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    quantity: integer("quantity").notNull(),
+    unitCost: bigint("unit_cost", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("sale_allocation_line_batch_uq").on(t.saleLineId, t.batchId),
+    index("sale_allocation_batch_idx").on(t.batchId),
+    foreignKey({
+      name: "sale_allocation_line_fk",
+      columns: [t.saleLineId, t.saleId],
+      foreignColumns: [saleLine.id, saleLine.saleId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_allocation_sale_fk",
+      columns: [t.saleId, t.organizationId],
+      foreignColumns: [sale.id, sale.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_allocation_batch_fk",
+      columns: [t.batchId, t.productId],
+      foreignColumns: [batch.id, batch.productId],
+    }).onDelete("restrict"),
+    check("sale_allocation_quantity_positive", sql`${t.quantity} > 0`),
+    check("sale_allocation_unit_cost_nonneg", sql`${t.unitCost} >= 0`),
+  ],
+);
+
+/**
+ * Money received for a sale (D63). Append-only (trigger in migration 0014). A cash row is what
+ * stayed in the drawer: the amount handed over less the change.
+ */
+export const salePayment = pgTable(
+  "sale_payment",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    saleId: uuid("sale_id").notNull(),
+    /** The register the money was taken in. */
+    registerId: uuid("register_id").notNull(),
+    method: paymentMethod("method").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    /** Calendar date the money was received (Asia/Dhaka). */
+    paidOn: date("paid_on", { mode: "string" }).notNull(),
+    /** Card slip number, transaction id and the like. */
+    reference: varchar("reference", { length: 60 }),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("sale_payment_sale_idx").on(t.saleId),
+    index("sale_payment_register_idx").on(t.registerId, t.method),
+    foreignKey({
+      name: "sale_payment_sale_fk",
+      columns: [t.saleId, t.organizationId],
+      foreignColumns: [sale.id, sale.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_payment_register_fk",
+      columns: [t.registerId, t.organizationId],
+      foreignColumns: [cashRegister.id, cashRegister.organizationId],
+    }).onDelete("restrict"),
+    check("sale_payment_amount_positive", sql`${t.amount} > 0`),
+    check("sale_payment_method_money", sql`${t.method}::text <> 'return_credit'`),
+    check(
+      "sale_payment_reference_present",
+      sql`${t.reference} is null or btrim(${t.reference}) <> ''`,
     ),
   ],
 );

@@ -35,10 +35,13 @@ function year(text: string): string {
 
 export type ExpiryState = "none" | "expired" | "soon" | "ok";
 
-/** State of an expiry date on business day `today` (both ISO dates). The expiry day itself is still usable. */
+/**
+ * State of an expiry date on business day `today` (both ISO dates). Q4 / D62: a batch is expired
+ * from the morning of its expiry date, the same cutoff a sale uses (`isSellable`).
+ */
 export function expiryState(expiryDate: string | null, today: string): ExpiryState {
   if (expiryDate === null) return "none";
-  if (expiryDate < today) return "expired";
+  if (expiryDate <= today) return "expired";
   const days =
     (Date.parse(`${expiryDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000;
   return days <= EXPIRY_SOON_DAYS ? "soon" : "ok";

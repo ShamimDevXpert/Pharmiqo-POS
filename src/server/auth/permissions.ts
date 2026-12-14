@@ -32,7 +32,16 @@ export const PERMISSIONS = {
     label: "Record and reverse payments to suppliers and refunds from them",
   },
   "purchases.return": { group: "Purchases", label: "Return purchased goods to the supplier" },
-  "pos.sell": { group: "Sell", label: "Open and close your own cash register" },
+  "pos.sell": {
+    group: "Sell",
+    label: "Sell at the counter; open and close your own cash register",
+  },
+  "sales.view": { group: "Sell", label: "View every sale at your business locations" },
+  "sales.price": { group: "Sell", label: "Change the selling price at the counter" },
+  "sales.discount": {
+    group: "Sell",
+    label: "Give discounts at the counter, up to the user's own maximum",
+  },
   "registers.manage": {
     group: "Sell",
     label: "View every cash register and close another user's register",
@@ -80,6 +89,9 @@ export const SYSTEM_ROLES = {
       "purchases.pay",
       "purchases.return",
       "pos.sell",
+      "sales.view",
+      "sales.price",
+      "sales.discount",
       "registers.manage",
     ] satisfies Permission[],
   },

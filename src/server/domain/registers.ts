@@ -26,10 +26,15 @@ const invalid = (path: string, message: string) =>
 
 /**
  * Cash the drawer of the register of the surrounding query should hold now, poisha (D56).
- * Until sales exist this is the opening cash; every later cash movement of the shift is added
- * HERE and nowhere else, so that the details, the list and the closing agree.
+ * Opening cash plus the cash payments of its sales (stored net of change, D63, D64). Every later
+ * cash movement of the shift is added HERE and nowhere else, so that the details, the list and
+ * the closing agree.
  */
-export const expectedCashSql = sql<number>`"cash_register"."opening_cash"`.mapWith(Number);
+const cashSalesExpr = sql`coalesce((select sum(p.amount) from sale_payment p where p.register_id = "cash_register"."id" and p.method = 'cash'), 0)`;
+/** Cash taken for sales in the shift, net of change (D63). */
+export const cashSalesSql = sql<number>`(${cashSalesExpr})::bigint`.mapWith(Number);
+export const expectedCashSql =
+  sql<number>`("cash_register"."opening_cash" + ${cashSalesExpr})::bigint`.mapWith(Number);
 
 export type Register = {
   id: string;
@@ -41,6 +46,8 @@ export type Register = {
   openedAt: string;
   openingCash: number;
   openingNote: string | null;
+  /** Cash taken for sales in the shift, net of change. */
+  cashSales: number;
   /** Open: what the drawer should hold now. Closed: what it should have held at closing. */
   expectedCash: number;
   closedByName: string | null;
@@ -66,6 +73,7 @@ const columns = {
   openedAt: cashRegister.openedAt,
   openingCash: cashRegister.openingCash,
   openingNote: cashRegister.openingNote,
+  cashSales: cashSalesSql,
   liveExpected: expectedCashSql,
   storedExpected: cashRegister.expectedCash,
   closedByName: closer.name,
@@ -200,17 +208,26 @@ export async function closeRegister(
 ): Promise<Register> {
   if (!canSeeRegisters(ctx)) throw forbidden();
   await getDb().transaction(async (tx) => {
-    const [r] = await tx
+    // The lock waits for sales that are being posted in this register (they hold it shared).
+    const [locked] = await tx
       .select({
         id: cashRegister.id,
         status: cashRegister.status,
         branchId: cashRegister.branchId,
         openedBy: cashRegister.openedBy,
-        expected: expectedCashSql,
       })
       .from(cashRegister)
       .where(and(eq(cashRegister.id, id), visible(ctx)))
       .for("update");
+    // Read in a statement of its own, after the lock: only then does it see the payments of a
+    // sale that was committed while this closing waited.
+    const [sum] = locked
+      ? await tx
+          .select({ expected: expectedCashSql })
+          .from(cashRegister)
+          .where(eq(cashRegister.id, locked.id))
+      : [];
+    const r = locked && sum ? { ...locked, expected: sum.expected } : null;
     if (!r) throw notFound();
     // D57: whoever may see an open register may close it (its user, or a manager of its
     // location); `visible` above is that rule.

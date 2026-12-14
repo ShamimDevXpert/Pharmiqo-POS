@@ -4,6 +4,7 @@ import { Forbidden } from "@/components/forbidden";
 import { CloseRegisterButton, OpenRegisterForm } from "@/components/registers/register-forms";
 import { ListPager, listLinker, SortHeaders, type ListColumn } from "@/components/stock/list-parts";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
+import { RegisterSales } from "@/components/sales/sale-pages";
 import { PrintButton } from "@/components/ui/print-button";
 import { formatDisplayDateTime } from "@/lib/dates";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -81,6 +82,7 @@ function Details({ r, canClose }: { r: Register; canClose: boolean }) {
   ];
   const money: [string, MessageKey, React.ReactNode][] = [
     ["opening", "registers.col.opening", formatTaka(r.openingCash)],
+    ["cashSales", "registers.cashSales", formatTaka(r.cashSales)],
     [
       "expected",
       r.status === "open" ? "registers.expected" : "registers.expectedAtClose",
@@ -140,9 +142,7 @@ function Details({ r, canClose }: { r: Register; canClose: boolean }) {
           ))}
         </tbody>
       </table>
-      {r.status === "open" && (
-        <p className="mt-3 text-xs text-muted">{t("registers.salesLater")}</p>
-      )}
+      <p className="mt-3 text-xs text-muted">{t("registers.cashHint")}</p>
     </section>
   );
 }
@@ -169,7 +169,10 @@ export async function CurrentRegisterPage(props: { saved?: string }) {
         </p>
       )}
       {r ? (
-        <Details r={r} canClose />
+        <>
+          <Details r={r} canClose />
+          <RegisterSales register={r} />
+        </>
       ) : ctx.branches.length === 0 ? (
         <p className={card}>{t("registers.noLocation")}</p>
       ) : (
@@ -231,6 +234,7 @@ export async function ViewRegisterPage(props: { id: string; saved?: string }) {
         </p>
       )}
       <Details r={r} canClose={canClose} />
+      <RegisterSales register={r} />
     </div>
   );
 }

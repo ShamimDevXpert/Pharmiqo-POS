@@ -486,7 +486,10 @@ describe("cash registers (M05.01)", () => {
     await expect(sql`delete from cash_register where id = ${live!.id}`).rejects.toThrow(
       /never removed/,
     );
-    await expect(sql`truncate cash_register`).rejects.toThrow(/never removed/);
+    // Since sales point at their register (M05.02) a plain TRUNCATE is refused even earlier;
+    // with CASCADE it reaches the triggers, which refuse it.
+    await expect(sql`truncate cash_register`).rejects.toThrow();
+    await expect(sql`truncate cash_register cascade`).rejects.toThrow(/never removed|append-only/);
     await expect(
       sql`update cash_register set opening_cash = 1 where id = ${live!.id}`,
     ).rejects.toThrow(/can only be closed/);
