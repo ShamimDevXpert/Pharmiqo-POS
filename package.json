@@ -1,0 +1,50 @@
+{
+  "name": "pharmiqo-pos",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:e2e": "playwright test --trace off"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/montserrat": "5.3.1",
+    "@fontsource-variable/noto-sans-bengali": "5.3.1",
+    "better-auth": "1.7.30",
+    "drizzle-orm": "0.45.4",
+    "lucide-react": "1.91.0",
+    "next": "16.5.1",
+    "postgres": "3.4.7",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0",
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "22.20.8",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "dotenv": "18.0.10",
+    "drizzle-kit": "0.31.11",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.1",
+    "playwright-core": "1.63.0",
+    "prettier": "3.10.3",
+    "tailwindcss": "4.3.3",
+    "tsx": "4.23.16",
+    "typescript": "^5",
+    "vitest": "5.1.2"
+  }
+}

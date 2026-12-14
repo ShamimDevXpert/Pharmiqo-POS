@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 108 108"><title>Pharmiqo POS</title><defs><linearGradient
+       gradientUnits="userSpaceOnUse"
+       x1="10"
+       y1="2"
+       x2="79"
+       y2="76">
+      <stop
+         offset="0"
+         stop-color="#00E5F5" />
+      <stop
+         offset="0.5"
+         stop-color="#357FFF" />
+      <stop
+         offset="1"
+         stop-color="#9520FF" />
+    </linearGradient></defs><path fill="url(#ph)" d="M0 86V26A26 26 0 0 1 26 0H49A38 38 0 0 1 49 76H28V86A14 14 0 0 1 0 86Z"/><path fill="#fff" d="M39 19h9q2 0 2 2v11h11q2 0 2 2v9q0 2-2 2H50v11q0 2-2 2h-9q-2 0-2-2V45H26q-2 0-2-2v-9q0-2 2-2h11V21q0-2 2-2Z"/></svg>

@@ -1,0 +1,5 @@
+drizzle/meta
+package-lock.json
+.next
+node_modules
+public

@@ -1,0 +1,50 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/montserrat/wght.css";
+@import "@fontsource-variable/noto-sans-bengali/wght.css";
+
+/* Pharmiqo design tokens (brand: Aurora gradient P, navy wordmark). */
+@theme {
+  --color-brand-cyan: #00e5f5;
+  --color-brand-blue: #357fff;
+  --color-brand-violet: #9520ff;
+  --color-navy: #031336;
+  --color-navy-800: #0b1f4d;
+  --color-navy-700: #14295c;
+  --color-workspace: #f3f6fb;
+  --color-ink: #0f172a;
+  --color-muted: #475569;
+  --color-line: #dbe3ef;
+  --color-danger: #c81e3a;
+  --color-warning: #b45309;
+  --color-success: #047857;
+
+  --font-sans: "Inter Variable", "Noto Sans Bengali Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Montserrat Variable", "Noto Sans Bengali Variable", ui-sans-serif, sans-serif;
+}
+
+@utility bg-aurora {
+  background-image: linear-gradient(135deg, #00e5f5 0%, #357fff 50%, #9520ff 100%);
+}
+
+html {
+  color: var(--color-ink);
+  background: var(--color-workspace);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-heading);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-brand-blue);
+  outline-offset: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

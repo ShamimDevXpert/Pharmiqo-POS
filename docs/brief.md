@@ -6,6 +6,7 @@
 - **Hard limits from the owner:** no public deployment and no Google Play submission without explicit owner authorization; no placeholder features; no fake test results; one step at a time with full QA; persistent tracker in `docs/status.md`.
 
 ## Explicit owner requirements
+
 1. Master prompt (thread root, 14-12-2026) — the governing spec.
 2. Roadmap phases 00–11 (owner message 14-12-2026).
 3. Stack: Next.js + TypeScript, Tailwind CSS, PostgreSQL, versioned REST APIs, React Native + Expo (Android), Playwright, GitHub Actions.
@@ -13,12 +14,15 @@
 5. Locale defaults: Bangladesh, BDT (৳), Asia/Dhaka, DD-MM-YYYY, English first with Bangla-ready keys.
 
 ## Observed behaviour (reference)
+
 See `reference-map.md` (S01–S24, V01, D01).
 
 ## Proposed defaults (pending owner confirmation — see decisions.md D-Q*)
+
 Listed in `decisions.md`; they are used in development and fixtures but stay flagged until confirmed.
 
 ## Out of launch scope unless the owner confirms
+
 Subscription billing, online payment gateways, SMS/e-mail sending, courier APIs, offline sales,
 HRM, Essentials (to-do, calendar, documents, memos), multi-organization onboarding,
 Variable/Combo products, warranties, shipments, subscriptions (recurring invoices),
