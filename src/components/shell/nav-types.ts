@@ -9,7 +9,9 @@ export type ShellNavIcon =
   | "contacts"
   | "suppliers"
   | "customers"
-  | "customerGroups";
+  | "customerGroups"
+  | "products"
+  | "units";
 
 export type ShellNavLink = { href: string; labelKey: MessageKey; icon: ShellNavIcon };
 export type ShellNavEntry =

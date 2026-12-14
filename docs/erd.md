@@ -15,6 +15,8 @@ erDiagram
   organization ||--o{ customer_group : has
   customer_group ||--o{ contact : "customers in"
   organization ||--o{ agent : has
+  organization ||--o{ unit : has
+  unit ||--o{ unit : "multiple of"
   organization ||--o{ product : has
   product ||--o{ product_unit : "pack sizes"
   product ||--o{ barcode : has

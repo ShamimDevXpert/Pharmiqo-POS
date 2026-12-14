@@ -52,6 +52,13 @@ const NAV: (NavLink | NavGroup)[] = [
       },
     ],
   },
+  {
+    labelKey: "nav.products",
+    icon: "products",
+    children: [
+      { href: "/units", labelKey: "nav.units", icon: "units", permission: "catalog.manage" },
+    ],
+  },
 ];
 
 /** Entries the staff member may use; a group with no permitted child is dropped. */

@@ -89,3 +89,7 @@ Contact permissions depend on the contact's type: `suppliers.view|manage` for su
 Form values are strings: `creditLimit` in taka with up to 2 decimals (`""` = no limit), `payTermValue` a whole number 1–3650 with `payTermUnit` `days|months`.
 
 Customer groups all need `customer_groups.manage`: `GET /api/v1/customer-groups` (`q`, `page`, `pageSize`, `sort` name/discount, `dir`), `POST` `{name, discountPercent}` → `201`, `GET|PATCH|DELETE /api/v1/customer-groups/:id` (PATCH needs `expectedUpdatedAt`), `GET /api/v1/customer-groups/export?format=csv|xlsx`. Errors: `409 GROUP_NAME_TAKEN | GROUP_IN_USE | STALE`.
+
+## Units (M03.01)
+
+All need `catalog.manage`. `GET /api/v1/units` (`q`, `page`, `pageSize`, `sort` name/shortName, `dir`). `POST /api/v1/units` `{name, shortName, allowDecimal, baseUnitId?, baseMultiplier?}` → `201`; a multiple needs both `baseUnitId` (a plain unit) and `baseMultiplier` (2–100000). `GET|PATCH|DELETE /api/v1/units/:id` (PATCH needs `expectedUpdatedAt`). `GET /api/v1/units/export?format=csv|xlsx`. Errors: `409 UNIT_NAME_TAKEN | UNIT_IN_USE | STALE`, `422 VALIDATION`.

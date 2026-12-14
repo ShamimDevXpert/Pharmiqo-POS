@@ -8,8 +8,10 @@ import {
   Handshake,
   Home,
   Menu,
+  Package,
   PanelLeftClose,
   PanelLeftOpen,
+  Ruler,
   ShieldCheck,
   UserCog,
   UserRound,
@@ -37,6 +39,8 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   suppliers: Handshake,
   customers: UserRound,
   customerGroups: UsersRound,
+  products: Package,
+  units: Ruler,
 };
 const COLLAPSE_KEY = "pharmiqo.sidebarCollapsed";
 

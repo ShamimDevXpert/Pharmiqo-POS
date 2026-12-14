@@ -378,6 +378,43 @@ export const contact = pgTable(
   ],
 );
 
+/* ------------------------------------------------------------------ */
+/* Catalog (M03)                                                         */
+/* ------------------------------------------------------------------ */
+
+/** D01 §4.1 units. A unit may be defined as N × a plain base unit (e.g. Box = 10 × Strip). */
+export const unit = pgTable(
+  "unit",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    name: varchar("name", { length: 60 }).notNull(),
+    shortName: varchar("short_name", { length: 16 }).notNull(),
+    allowDecimal: boolean("allow_decimal").notNull().default(false),
+    baseUnitId: uuid("base_unit_id"),
+    baseMultiplier: integer("base_multiplier"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("unit_org_name_uq").on(t.organizationId, sql`lower(${t.name})`),
+    uniqueIndex("unit_id_org_uq").on(t.id, t.organizationId),
+    index("unit_base_idx").on(t.baseUnitId),
+    foreignKey({
+      name: "unit_base_unit_fk",
+      columns: [t.baseUnitId, t.organizationId],
+      foreignColumns: [t.id, t.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "unit_base_pair",
+      sql`(${t.baseUnitId} is null) = (${t.baseMultiplier} is null) and (${t.baseMultiplier} is null or ${t.baseMultiplier} between 2 and 100000)`,
+    ),
+    check("unit_not_own_base", sql`${t.baseUnitId} is null or ${t.baseUnitId} <> ${t.id}`),
+  ],
+);
+
 export const auditEvent = pgTable(
   "audit_event",
   {
