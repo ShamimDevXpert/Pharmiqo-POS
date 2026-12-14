@@ -88,6 +88,8 @@ test.describe("units (M03.01)", () => {
     await expect(page.getByRole("status")).toHaveText("Unit saved.");
     await expect(pack).toContainText("1 Strp = 15 Tab");
     for (const row of [pack, base]) {
+      // Back on the searched list each time: a delete returns to the unfiltered first page.
+      await page.goto(`/units?q=${tag}`);
       await row.getByRole("button", { name: /^Delete/ }).click();
       await confirm.getByRole("button", { name: "Delete" }).click();
       await expect(page.getByRole("status")).toHaveText("Unit deleted.");

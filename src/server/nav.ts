@@ -75,6 +75,18 @@ const NAV: (NavLink | NavGroup)[] = [
         icon: "printLabels",
         permission: ["products.view", "catalog.manage"],
       },
+      {
+        href: "/stock",
+        labelKey: "nav.stockReport",
+        icon: "stockReport",
+        permission: "stock.view",
+      },
+      {
+        href: "/stock/expiry",
+        labelKey: "nav.stockExpiry",
+        icon: "stockExpiry",
+        permission: "stock.view",
+      },
       { href: "/units", labelKey: "nav.units", icon: "units", permission: "catalog.manage" },
       {
         href: "/categories",

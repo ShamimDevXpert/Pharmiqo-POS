@@ -160,3 +160,12 @@ A supplier payment's `method` can also be `return_credit` (a return set against 
 - `GET /api/v1/purchase-returns/{id}` (`purchases.view`) → the row plus `supplierCode, supplierMobile, supplierAddress, note, purchaseDue, lines: [{id, lineNo, productId, productName, sku, unitShortName, lotNumber, expiryDate, quantity, amount}], settlements: [{id, amount, method, paidOn, reference, note, reversesId, reversed, addedBy, createdAt}]`.
 - `POST /api/v1/purchase-returns/{id}/settlements` (`purchases.pay`, `Idempotency-Key`) `{kind: refund|adjustment, amount, method (refund only), paidOn, reference?, note?}` → `201 {id, returnId, amount, due}`. `422` when the amount is above what the return is due, or (adjustment) above what the purchase owes.
 - `POST /api/v1/purchase-return-settlements/{id}/reverse` (`purchases.pay`) `{reason}` → `201 {id, returnId, amount, due}`; an adjustment is undone on the purchase in the same step. Errors: `409 ALREADY_REVERSED`, `409 NOT_REVERSIBLE`.
+
+### Stock views (M04.05)
+
+Read-only; all need `stock.view`. Rows cover only the locations the caller works in. `value` and `valueTotal` are `null` without `catalog.manage`.
+
+- `GET /api/v1/stock/report`: `q, branch, category (id or none), brand (id or none), unit, view=all|in|alert|out, page, pageSize, sort=name|sku|location|category|brand|quantity|expiry|value, dir` → `{items: [{productId, productName, sku, branchId, branchName, categoryName, brandName, unitShortName, quantity, alertQuantity, status: in|low|out, nextExpiry, expiry, value}], total, valueTotal, costVisible, page, pageSize}`. `sort=value` without cost access sorts by name.
+- `GET /api/v1/stock/report/export?format=csv|xlsx`: the report's filters and sort, all pages; the Stock Value column only with cost access.
+- `GET /api/v1/stock/expiry`: `q, branch, category, brand, unit, view=all|attention|expired|d30|d60|d90|none, page, pageSize, sort=expiry|name|sku|location|quantity|lot, dir` → `{items: [{productId, productName, sku, branchName, unitShortName, quantity, lotNumber, expiryDate, expiry, daysLeft}], total, page, pageSize}`. `attention` = expired or expiring within 90 days.
+- `GET /api/v1/stock/expiry/export?format=csv|xlsx`: the same filters and sort, all pages.

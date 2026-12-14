@@ -20,7 +20,9 @@ export type ShellNavIcon =
   | "purchases"
   | "purchaseList"
   | "purchaseAdd"
-  | "purchaseReturn";
+  | "purchaseReturn"
+  | "stockReport"
+  | "stockExpiry";
 
 export type ShellNavLink = { href: string; labelKey: MessageKey; icon: ShellNavIcon };
 export type ShellNavEntry =

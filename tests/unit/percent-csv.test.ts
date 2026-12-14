@@ -35,6 +35,11 @@ describe("csv", () => {
     expect(csvCell('=HYPERLINK("http://x")')).toBe('"\'=HYPERLINK(""http://x"")"');
     expect(csvCell("+8801")).toBe('"\'+8801"');
     expect(csvCell("-5")).toBe('"\'-5"');
+    // Numbers are not text: they stay numbers, negative ones too.
+    expect(csvCell(-5)).toBe("-5");
+    expect(csvCell(0)).toBe("0");
+    expect(csvCell(12.5)).toBe("12.5");
+    expect(csvCell(Number.NaN)).toBe("NaN");
     expect(csvCell("@SUM(A1)")).toBe('"\'@SUM(A1)"');
     expect(csvCell("\tcmd")).toBe('"\'\tcmd"');
   });

@@ -120,7 +120,18 @@ export default async function ProductsPage(props: {
 
       <section className="rounded-xl border border-line border-t-4 border-t-brand-blue bg-white p-4 shadow-sm sm:p-5 print:border-0 print:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold text-navy">{t("products.all")}</h2>
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <h2 className="text-lg font-semibold text-navy">{t("products.all")}</h2>
+            {/* V01 0:24: the Stock Report sits next to the product list. */}
+            {ctx.permissions.has("stock.view") && (
+              <Link
+                href="/stock"
+                className="text-sm font-semibold text-blue-700 hover:underline print:hidden"
+              >
+                {t("nav.stockReport")}
+              </Link>
+            )}
+          </div>
           {canManage && (
             <Link
               href="/products/new"

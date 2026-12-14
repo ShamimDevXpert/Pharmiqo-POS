@@ -4,6 +4,8 @@
 import {
   Barcode,
   ClipboardList,
+  Boxes,
+  CalendarClock,
   CirclePlus,
   Undo2,
   ShoppingBasket,
@@ -59,6 +61,8 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   purchaseList: ClipboardList,
   purchaseAdd: CirclePlus,
   purchaseReturn: Undo2,
+  stockReport: Boxes,
+  stockExpiry: CalendarClock,
 };
 const COLLAPSE_KEY = "pharmiqo.sidebarCollapsed";
 
