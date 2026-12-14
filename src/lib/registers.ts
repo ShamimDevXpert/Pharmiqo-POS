@@ -22,3 +22,6 @@ export function hoursOpen(openedAt: Date, now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - openedAt.getTime()) / 3_600_000));
 }
 export const LONG_SHIFT_HOURS = 24;
+
+/** D56: closing with less cash than expected needs the reason in the note. */
+export const SHORTAGE_REASON_REQUIRED = "Give the reason for the shortage";

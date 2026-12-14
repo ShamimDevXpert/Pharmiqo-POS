@@ -1196,6 +1196,11 @@ export const cashRegister = pgTable(
       "cash_register_notes_present",
       sql`(${t.openingNote} is null or btrim(${t.openingNote}) <> '') and (${t.closingNote} is null or btrim(${t.closingNote}) <> '')`,
     ),
+    // D56: a drawer that holds less than expected is closed with the reason written down.
+    check(
+      "cash_register_shortage_reason",
+      sql`${t.countedCash} is null or ${t.countedCash} >= ${t.expectedCash} or ${t.closingNote} is not null`,
+    ),
   ],
 );
 

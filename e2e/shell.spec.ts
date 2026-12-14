@@ -13,7 +13,9 @@ test.describe("app shell", () => {
 
     await expect(page.getByTestId("business-date")).toHaveText(dhakaToday());
 
-    const branchCard = page.locator("section", { hasText: "Working branch" });
+    // While the page is replaced after a branch switch, the old card can still be in the document
+    // for a moment (hidden); only the card the user sees is checked.
+    const branchCard = page.locator("section:visible", { hasText: "Working branch" });
     await expect(branchCard).toContainText("Main Branch");
     const select = page.getByRole("combobox", { name: "Branch" });
     await expect(select.locator("option")).toHaveText(["Main Branch", "Second Branch"]);

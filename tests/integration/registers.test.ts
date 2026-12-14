@@ -73,7 +73,8 @@ const opened = async (who: string, branchCode: string, openingCash: string, note
   expect(res.status, await res.clone().text()).toBe(201);
   return (await res.json()) as Register;
 };
-const closing = { countedCash: "0", cardSlips: "0", cheques: "0" };
+// Closing short of the expected cash needs a reason, so the default closing carries one.
+const closing = { countedCash: "0", cardSlips: "0", cheques: "0", note: "Drawer not counted" };
 const fields = async (res: Response) => {
   expect(res.status, await res.clone().text()).toBe(422);
   return ((await res.json()) as Problem).error.details!.map((d) => d.path).sort();
@@ -376,12 +377,17 @@ describe("cash registers (M05.01)", () => {
     expect(await code(await close("cashier2_a1", mine.id, closing), 404)).toBe("NOT_FOUND");
     expect(await code(await close("owner_b", mine.id, closing), 404)).toBe("NOT_FOUND");
     expect(await code(await close("viewer_a", mine.id, closing), 403)).toBe("FORBIDDEN");
-    const res = await close("cashier_a", mine.id, {
-      countedCash: "480.50",
-      cardSlips: "3",
-      cheques: "0",
-      note: " Twenty short ",
-    });
+    // Twenty taka are missing: the closing must say why (fixture 5).
+    const short = { countedCash: "480.50", cardSlips: "3", cheques: "0" };
+    expect(await fields(await close("cashier_a", mine.id, short))).toEqual(["note"]);
+    expect(await fields(await close("cashier_a", mine.id, { ...short, note: "   " }))).toEqual([
+      "note",
+    ]);
+    expect(
+      await fields(await close("cashier_a", mine.id, { ...short, countedCash: "500.49" })),
+    ).toEqual(["note"]);
+    expect(((await (await one("cashier_a", mine.id)).json()) as Register).status).toBe("open");
+    const res = await close("cashier_a", mine.id, { ...short, note: " Twenty short " });
     expect(res.status, await res.clone().text()).toBe(200);
     const closed = (await res.json()) as Register;
     expect(closed).toMatchObject({
@@ -425,7 +431,7 @@ describe("cash registers (M05.01)", () => {
     expect(
       (
         (await (
-          await close("cashier_a", exact.id, { ...closing, countedCash: "75.00" })
+          await close("cashier_a", exact.id, { countedCash: "75.00", cardSlips: "0", cheques: "0" })
         ).json()) as Register
       ).difference,
     ).toBe(0);
@@ -515,6 +521,10 @@ describe("cash registers (M05.01)", () => {
     await expect(fullClose({ closed_at: "opened_at - interval '1 second'" })).rejects.toThrow(
       /cash_register_closing_range/,
     );
+    // Less cash than expected and no reason.
+    await expect(
+      fullClose({ expected_cash: "opening_cash + 100", counted_cash: "opening_cash + 99" }),
+    ).rejects.toThrow(/cash_register_shortage_reason/);
     // A second open register for the same user, written around the application.
     await expect(
       sql`insert into cash_register (organization_id, branch_id, opened_by, opening_cash)
@@ -542,9 +552,9 @@ describe("cash registers (M05.01)", () => {
     // A register that took sales: what was expected at closing is what was stored then.
     const [sold] = await sql<{ id: string }[]>`
       insert into cash_register (organization_id, branch_id, opened_by, opening_cash, opened_at,
-        status, closed_by, closed_at, expected_cash, counted_cash, card_slips, cheques)
+        status, closed_by, closed_at, expected_cash, counted_cash, card_slips, cheques, closing_note)
       select organization_id, id, ${userIds.owner_a!}, 10000, '2026-01-03T04:00:00Z',
-        'closed', ${userIds.owner_a!}, '2026-01-03T12:00:00Z', 30000, 25000, 1, 0 from branch where code = 'A1'
+        'closed', ${userIds.owner_a!}, '2026-01-03T12:00:00Z', 30000, 25000, 1, 0, 'Change given twice' from branch where code = 'A1'
       returning id`;
     const seen = (await (await one("owner_a", sold!.id)).json()) as Register;
     expect(seen).toMatchObject({

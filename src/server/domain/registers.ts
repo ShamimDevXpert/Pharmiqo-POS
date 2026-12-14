@@ -1,7 +1,7 @@
 import "server-only";
 import { aliasedTable, and, asc, count, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { BUSINESS_TZ } from "@/lib/dates";
-import { cashDifference, type RegisterStatus } from "@/lib/registers";
+import { cashDifference, SHORTAGE_REASON_REQUIRED, type RegisterStatus } from "@/lib/registers";
 import type {
   CloseRegisterInput,
   OpenRegisterInput,
@@ -216,6 +216,10 @@ export async function closeRegister(
     // location); `visible` above is that rule.
     if (r.status === "closed") {
       throw new DomainError(409, "REGISTER_CLOSED", "This cash register is already closed.");
+    }
+    // D56: cash is missing, so the closing says why.
+    if (input.countedCash < r.expected && !input.note) {
+      throw invalid("note", SHORTAGE_REASON_REQUIRED);
     }
     await tx
       .update(cashRegister)

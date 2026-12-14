@@ -726,6 +726,7 @@ export const en = {
   "registers.field.countedCash": "Cash counted in the drawer",
   "registers.field.cardSlips": "Total card slips",
   "registers.field.cheques": "Total cheques",
+  "registers.field.shortageReason": "Reason for the shortage",
   "registers.col.opened": "Opened",
   "registers.col.closed": "Closed",
   "registers.col.user": "User",

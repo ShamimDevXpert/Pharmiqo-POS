@@ -188,6 +188,8 @@ export function CloseRegisterButton(props: {
     difference = null;
   }
 
+  const state = difference === null ? null : cashState(difference);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -224,7 +226,12 @@ export function CloseRegisterButton(props: {
   ) => (
     <div className={name === "note" || name === "countedCash" ? "sm:col-span-2" : ""}>
       <label htmlFor={`${uid}-${name}`} className={label}>
-        {t(`registers.field.${name}`)} {name !== "note" && <span aria-hidden>*</span>}
+        {t(
+          name === "note" && state === "short"
+            ? "registers.field.shortageReason"
+            : `registers.field.${name}`,
+        )}{" "}
+        {(name !== "note" || state === "short") && <span aria-hidden>*</span>}
       </label>
       <input
         id={`${uid}-${name}`}
@@ -243,7 +250,6 @@ export function CloseRegisterButton(props: {
       )}
     </div>
   );
-  const state = difference === null ? null : cashState(difference);
 
   return (
     <>
@@ -300,7 +306,7 @@ export function CloseRegisterButton(props: {
             })}
             {field("cardSlips", slips, setSlips, { inputMode: "numeric", maxLength: 4 })}
             {field("cheques", cheques, setCheques, { inputMode: "numeric", maxLength: 4 })}
-            {field("note", note, setNote, { maxLength: 300 })}
+            {field("note", note, setNote, { maxLength: 300, required: state === "short" })}
           </div>
           <p className="mt-3 text-xs text-muted">{t("registers.closeWarning")}</p>
           {error && (

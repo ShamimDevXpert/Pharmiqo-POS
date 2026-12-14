@@ -178,6 +178,6 @@ A register is one user's shift at one business location (D55). Amounts are poish
 - `POST /api/v1/registers` (`pos.sell`) `{branchId, openingCash, note?}` → `201 Register`. Errors: `409 REGISTER_OPEN` when the caller already has an open register, `422` for a location that is not the caller's or an amount outside 0 to 99,999,999.99.
 - `GET /api/v1/registers/current` (`pos.sell`) → `{register: Register | null}`.
 - `GET /api/v1/registers/{id}` → `Register`; `404` for a register the caller may not see.
-- `POST /api/v1/registers/{id}/close` (own register with `pos.sell`, or `registers.manage` at the register's location) `{countedCash, cardSlips, cheques, note?}` → `200 Register`. Errors: `409 REGISTER_CLOSED`, `403`, `422`.
+- `POST /api/v1/registers/{id}/close` (own register with `pos.sell`, or `registers.manage` at the register's location) `{countedCash, cardSlips, cheques, note?}` → `200 Register`. Errors: `409 REGISTER_CLOSED`, `403`, `422` (also when the count is below the expected cash and `note` is empty: the shortage needs a reason).
 
 `Register`: `{id, status: open|closed, branchId, branchName, openedById, openedByName, openedAt, openingCash, openingNote, expectedCash, closedByName, closedAt, countedCash, difference, cardSlips, cheques, closingNote, mine}`. `expectedCash` is what the drawer should hold now (open) or held at closing (closed); `difference` = counted − expected, `null` while open.

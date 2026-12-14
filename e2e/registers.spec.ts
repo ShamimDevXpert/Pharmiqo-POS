@@ -143,7 +143,14 @@ test.describe("cash register (M05.01)", () => {
     await dialog.getByLabel("Total card slips").fill("2");
     await dialog.getByLabel("Total cheques").fill("1");
     const closingNote = `Twenty taka short, e2e ${n}`;
-    await dialog.getByLabel("Note").fill(closingNote);
+    // Cash is missing, so the note becomes the reason and must be filled in.
+    await expect(dialog.getByLabel("Note")).toHaveCount(0);
+    const reason = dialog.getByLabel("Reason for the shortage");
+    await submit.click();
+    await expect(dialog.getByText("Give the reason for the shortage")).toBeVisible();
+    await expect(reason).toBeFocused();
+    await expect(dialog).toBeVisible();
+    await reason.fill(closingNote);
     await noSeriousA11y(page);
     await page.screenshot({ path: shot("03-close-dialog", project) });
     // Cancel keeps the register open.

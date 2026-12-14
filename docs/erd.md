@@ -73,4 +73,5 @@ point at its `supplier_payment` row and no other settlement may.
 `cash_register` (D55, D56) is one user's shift at one branch: a partial unique index allows one open row
 per user and organization; a trigger allows exactly one change, the closing, which must leave the opening
 figures as they were; a closed row is refused every change and no row is ever deleted. CHECK constraints
-keep an open row free of closing figures and a closed row complete. `expected_cash` is stored at closing.
+keep an open row free of closing figures and a closed row complete. `expected_cash` is stored at closing. A closed row with
+`counted_cash < expected_cash` must carry a `closing_note` (CHECK, migration 0013).
