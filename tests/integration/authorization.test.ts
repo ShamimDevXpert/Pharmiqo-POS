@@ -156,6 +156,7 @@ describe("GET /api/v1/me", () => {
       "customers.manage",
       "customers.view",
       "dashboard.view",
+      "pos.sell",
     ]);
   });
 

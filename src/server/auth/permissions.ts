@@ -32,6 +32,11 @@ export const PERMISSIONS = {
     label: "Record and reverse payments to suppliers and refunds from them",
   },
   "purchases.return": { group: "Purchases", label: "Return purchased goods to the supplier" },
+  "pos.sell": { group: "Sell", label: "Open and close your own cash register" },
+  "registers.manage": {
+    group: "Sell",
+    label: "View every cash register and close another user's register",
+  },
   // Reserved for screens that are not built yet (M09 settings, M08 reports). Not offered in the
   // role editor until their screen exists, so no role appears to grant a feature that is missing.
   "branches.manage": { group: "Settings", label: "Manage business locations", ready: false },
@@ -74,11 +79,18 @@ export const SYSTEM_ROLES = {
       "purchases.manage",
       "purchases.pay",
       "purchases.return",
+      "pos.sell",
+      "registers.manage",
     ] satisfies Permission[],
   },
   Cashier: {
     isSystem: false,
     // Cashiers add walk-up customers at the counter; they cannot see or change suppliers.
-    permissions: ["dashboard.view", "customers.view", "customers.manage"] satisfies Permission[],
+    permissions: [
+      "dashboard.view",
+      "customers.view",
+      "customers.manage",
+      "pos.sell",
+    ] satisfies Permission[],
   },
 } as const;

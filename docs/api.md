@@ -169,3 +169,15 @@ Read-only; all need `stock.view`. Rows cover only the locations the caller works
 - `GET /api/v1/stock/report/export?format=csv|xlsx`: the report's filters and sort, all pages; the Stock Value column only with cost access.
 - `GET /api/v1/stock/expiry`: `q, branch, category, brand, unit, view=all|attention|expired|d30|d60|d90|none, page, pageSize, sort=expiry|name|sku|location|quantity|lot, dir` → `{items: [{productId, productName, sku, branchName, unitShortName, quantity, lotNumber, expiryDate, expiry, daysLeft}], total, page, pageSize}`. `attention` = expired or expiring within 90 days.
 - `GET /api/v1/stock/expiry/export?format=csv|xlsx`: the same filters and sort, all pages.
+
+## Cash registers (M05.01)
+
+A register is one user's shift at one business location (D55). Amounts are poisha in answers and taka text in requests.
+
+- `GET /api/v1/registers` (`pos.sell`: own registers; `registers.manage`: every register at the caller's locations): `branch, user, status=all|open|closed, from, to (YYYY-MM-DD, day opened in Asia/Dhaka), page, pageSize, sort=opened|closed|location|user|opening|expected|counted|difference, dir` → `{items: [Register], total, page, pageSize, all}`.
+- `POST /api/v1/registers` (`pos.sell`) `{branchId, openingCash, note?}` → `201 Register`. Errors: `409 REGISTER_OPEN` when the caller already has an open register, `422` for a location that is not the caller's or an amount outside 0 to 99,999,999.99.
+- `GET /api/v1/registers/current` (`pos.sell`) → `{register: Register | null}`.
+- `GET /api/v1/registers/{id}` → `Register`; `404` for a register the caller may not see.
+- `POST /api/v1/registers/{id}/close` (own register with `pos.sell`, or `registers.manage` at the register's location) `{countedCash, cardSlips, cheques, note?}` → `200 Register`. Errors: `409 REGISTER_CLOSED`, `403`, `422`.
+
+`Register`: `{id, status: open|closed, branchId, branchName, openedById, openedByName, openedAt, openingCash, openingNote, expectedCash, closedByName, closedAt, countedCash, difference, cardSlips, cheques, closingNote, mine}`. `expectedCash` is what the drawer should hold now (open) or held at closing (closed); `difference` = counted − expected, `null` while open.

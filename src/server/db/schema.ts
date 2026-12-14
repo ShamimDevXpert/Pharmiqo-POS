@@ -1135,6 +1135,70 @@ export const auditEvent = pgTable(
 /* Relations                                                            */
 /* ------------------------------------------------------------------ */
 
+export const registerStatus = pgEnum("register_status", ["open", "closed"]);
+
+/**
+ * A cash register: one user's shift at one business location (D55). Opening figures never
+ * change; closing fills the closing figures once, and a closed row is immutable (D56, enforced
+ * by triggers).
+ */
+export const cashRegister = pgTable(
+  "cash_register",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id").notNull(),
+    status: registerStatus("status").notNull().default("open"),
+    openedBy: text("opened_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Cash in the drawer at the start, poisha. */
+    openingCash: bigint("opening_cash", { mode: "number" }).notNull(),
+    openingNote: varchar("opening_note", { length: 300 }),
+    closedBy: text("closed_by").references(() => user.id, { onDelete: "restrict" }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    /** Cash the system expected in the drawer at closing, poisha. */
+    expectedCash: bigint("expected_cash", { mode: "number" }),
+    /** Cash counted at closing, poisha. */
+    countedCash: bigint("counted_cash", { mode: "number" }),
+    cardSlips: integer("card_slips"),
+    cheques: integer("cheques"),
+    closingNote: varchar("closing_note", { length: 300 }),
+  },
+  (t) => [
+    uniqueIndex("cash_register_id_org_uq").on(t.id, t.organizationId),
+    // D55: at most one open register per user.
+    uniqueIndex("cash_register_one_open_uq")
+      .on(t.organizationId, t.openedBy)
+      .where(sql`${t.status} = 'open'`),
+    index("cash_register_branch_idx").on(t.organizationId, t.branchId, t.openedAt),
+    foreignKey({
+      name: "cash_register_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "cash_register_opening_cash_range",
+      sql`${t.openingCash} >= 0 and ${t.openingCash} <= 9999999999`,
+    ),
+    check(
+      "cash_register_closing_complete",
+      sql`(${t.status} = 'open' and ${t.closedAt} is null and ${t.closedBy} is null and ${t.expectedCash} is null and ${t.countedCash} is null and ${t.cardSlips} is null and ${t.cheques} is null and ${t.closingNote} is null) or (${t.status} = 'closed' and ${t.closedAt} is not null and ${t.closedBy} is not null and ${t.expectedCash} is not null and ${t.countedCash} is not null and ${t.cardSlips} is not null and ${t.cheques} is not null)`,
+    ),
+    check(
+      "cash_register_closing_range",
+      sql`${t.countedCash} is null or (${t.countedCash} >= 0 and ${t.countedCash} <= 9999999999 and ${t.cardSlips} between 0 and 9999 and ${t.cheques} between 0 and 9999 and ${t.closedAt} >= ${t.openedAt})`,
+    ),
+    check(
+      "cash_register_notes_present",
+      sql`(${t.openingNote} is null or btrim(${t.openingNote}) <> '') and (${t.closingNote} is null or btrim(${t.closingNote}) <> '')`,
+    ),
+  ],
+);
+
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
   accounts: many(account),

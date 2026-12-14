@@ -29,7 +29,7 @@ Kickoff 14-12-2026 (Asia/Dhaka). Baseline commit `ace8f6d` (README only). Branch
 | M04.05 Stock report, expiry and alerts   | PASS (not pushed yet: GitHub 403)                    | docs/qa/M04.05.md   | this commit | 14-12-2026 |
 | M04.06 Expiry date and lot on labels     | PASS (not pushed yet: GitHub 403)                    | docs/qa/M04.06.md   | this commit | 14-12-2026 |
 | M04.GATE                                 | PASS locally; push and CI pending (GitHub 403)       | docs/qa/M04.GATE.md | this commit | 14-12-2026 |
-| M05.01 (first POS slice, to be planned)  | PLANNED (next)                                       | —                   | —           | —          |
+| M05.01 Cash register: open and close     | PASS (not pushed yet: GitHub 403)                    | docs/qa/M05.01.md   | this commit | 14-12-2026 |
 
 Tracker note (14-12-2026): this file was not updated between M01.01 and M01.GATE; each slice's own QA doc
 was kept, and the table above was back-filled from those docs and the commit log. It is now updated per step.

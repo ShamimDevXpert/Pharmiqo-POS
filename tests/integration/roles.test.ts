@@ -240,11 +240,18 @@ describe("edit", () => {
       "customers.manage",
       "customers.view",
       "dashboard.view",
+      "pos.sell",
     ]);
     const r = (await read(cookies["owner_a"]!, roleIds["A:Cashier"]!)).body;
     const res = await patch(cookies["owner_a"]!, r.id, {
       name: "Cashier",
-      permissions: ["dashboard.view", "customers.view", "customers.manage", "users.view"],
+      permissions: [
+        "dashboard.view",
+        "customers.view",
+        "customers.manage",
+        "pos.sell",
+        "users.view",
+      ],
       expectedUpdatedAt: r.updatedAt,
     });
     expect(res.status).toBe(200);
@@ -257,6 +264,7 @@ describe("edit", () => {
       "customers.manage",
       "customers.view",
       "dashboard.view",
+      "pos.sell",
       "users.view",
     ]);
     const [ev] = await db

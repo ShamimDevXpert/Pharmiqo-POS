@@ -9,6 +9,9 @@ import {
   CirclePlus,
   Undo2,
   ShoppingBasket,
+  ShoppingCart,
+  Banknote,
+  History,
   BadgePercent,
   ChevronDown,
   Factory,
@@ -63,6 +66,9 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   purchaseReturn: Undo2,
   stockReport: Boxes,
   stockExpiry: CalendarClock,
+  sell: ShoppingCart,
+  cashRegister: Banknote,
+  registers: History,
 };
 const COLLAPSE_KEY = "pharmiqo.sidebarCollapsed";
 

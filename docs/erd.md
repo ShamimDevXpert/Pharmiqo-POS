@@ -45,13 +45,14 @@ erDiagram
   purchase_line ||--o{ purchase_return_line : "returned from"
   purchase_return ||--o{ purchase_return_settlement : "settled by"
   purchase_return_settlement |o--o| supplier_payment : "adjustment writes"
-  register ||--o{ shift : opens
-  shift ||--o{ sale : records
+  branch ||--o{ cash_register : "shift at"
+  user ||--o{ cash_register : "opens, closes"
+  cash_register ||--o{ sale : records
   sale ||--o{ sale_line : has
   sale_line ||--o{ sale_allocation : "lot allocation"
   sale ||--o{ payment : tendered
   sale ||--o{ sale_return : reversed
-  shift ||--o{ cash_movement : has
+  cash_register ||--o{ cash_movement : has
   transfer ||--o{ transfer_line : has
   adjustment ||--o{ adjustment_line : has
   expense }o--|| expense_category : in
@@ -69,3 +70,7 @@ one and a unique `reverses_id`; paid and due of a purchase are sums over it and 
 `purchase_return`, its lines and its settlements are append-only by trigger (D47, D49); a return's `total`
 must equal the sum of its lines when the transaction commits; a settlement with method `return_credit` must
 point at its `supplier_payment` row and no other settlement may.
+`cash_register` (D55, D56) is one user's shift at one branch: a partial unique index allows one open row
+per user and organization; a trigger allows exactly one change, the closing, which must leave the opening
+figures as they were; a closed row is refused every change and no row is ever deleted. CHECK constraints
+keep an open row free of closing figures and a closed row complete. `expected_cash` is stored at closing.

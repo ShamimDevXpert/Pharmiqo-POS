@@ -121,6 +121,24 @@ const NAV: (NavLink | NavGroup)[] = [
       },
     ],
   },
+  {
+    labelKey: "nav.sell",
+    icon: "sell",
+    children: [
+      {
+        href: "/registers/current",
+        labelKey: "nav.cashRegister",
+        icon: "cashRegister",
+        permission: "pos.sell",
+      },
+      {
+        href: "/registers",
+        labelKey: "nav.registers",
+        icon: "registers",
+        permission: ["pos.sell", "registers.manage"],
+      },
+    ],
+  },
 ];
 
 const allowed = (ctx: StaffContext, p: Permission | Permission[]) =>

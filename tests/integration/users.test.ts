@@ -179,14 +179,18 @@ beforeAll(async () => {
     .insert(role)
     .values({ organizationId: orgA, name: "Supervisor" })
     .returning();
-  await db.insert(rolePermission).values(
-    ["dashboard.view", "users.view", "users.manage", "customers.view", "customers.manage"].map(
-      (permission) => ({
-        roleId: sup!.id,
-        permission,
-      }),
-    ),
-  );
+  await db
+    .insert(rolePermission)
+    .values(
+      [
+        "dashboard.view",
+        "users.view",
+        "users.manage",
+        "customers.view",
+        "customers.manage",
+        "pos.sell",
+      ].map((permission) => ({ roleId: sup!.id, permission })),
+    );
   for (const r of await db.select().from(role))
     roleIds[`${r.organizationId === orgA ? "A" : "B"}:${r.name}`] = r.id;
 
