@@ -2,7 +2,6 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  Filter,
   FileSpreadsheet,
   FileText,
   Plus,
@@ -11,6 +10,7 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Forbidden } from "@/components/forbidden";
+import { FilterCarry, ProductFilters } from "@/components/products/product-filters";
 import { ColumnVisibility } from "@/components/ui/column-visibility";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
@@ -22,7 +22,7 @@ import { formatTaka } from "@/lib/money";
 import { productLabel } from "@/lib/products";
 import { ProductListQuery } from "@/lib/validation/products";
 import { requireStaff } from "@/server/auth/page-guard";
-import { canViewProducts, listProducts } from "@/server/domain/products";
+import { canViewProducts, listProducts, productFormOptions } from "@/server/domain/products";
 
 export const metadata: Metadata = { title: "Products" };
 export const dynamic = "force-dynamic";
@@ -65,7 +65,7 @@ export default async function ProductsPage(props: {
   );
   const parsed = ProductListQuery.safeParse(flat);
   const q = parsed.success ? parsed.data : ProductListQuery.parse({});
-  const data = await listProducts(ctx, q);
+  const [data, options] = await Promise.all([listProducts(ctx, q), productFormOptions(ctx)]);
   const COLUMNS = ALL_COLUMNS.filter((c) => canManage || !c.costOnly);
   const notice = flat.deleted ? t("products.deleted") : null;
 
@@ -80,7 +80,7 @@ export default async function ProductsPage(props: {
   };
   const exportHref = (format: "csv" | "xlsx") => {
     const p = new URLSearchParams({ format, sort: q.sort, dir: q.dir, status: q.status });
-    if (q.q) p.set("q", q.q);
+    for (const k of ["q", "category", "brand", "unit"] as const) if (q[k]) p.set(k, q[k]);
     return `/api/v1/products/export?${p.toString()}`;
   };
   const from = data.total === 0 ? 0 : (q.page - 1) * q.pageSize + 1;
@@ -104,48 +104,13 @@ export default async function ProductsPage(props: {
         </p>
       )}
 
-      <section
-        aria-labelledby="products-filters"
-        className="rounded-xl border border-line bg-white p-4 shadow-sm sm:p-5 print:hidden"
-      >
-        <h2
-          id="products-filters"
-          className="flex items-center gap-2 text-base font-semibold text-blue-700"
-        >
-          <Filter aria-hidden className="size-4" />
-          {t("contacts.filters")}
-        </h2>
-        <form
-          action="/products"
-          className="mt-3 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4"
-        >
-          <input type="hidden" name="pageSize" value={q.pageSize} />
-          {q.q && <input type="hidden" name="q" value={q.q} />}
-          <div>
-            <label htmlFor="products-status" className="mb-1 block text-sm font-semibold">
-              {t("contacts.filter.status")}
-            </label>
-            <select
-              id="products-status"
-              name="status"
-              defaultValue={q.status}
-              className="h-10 w-full rounded-md border border-line bg-white px-3 text-sm"
-            >
-              <option value="all">{t("contacts.filter.all")}</option>
-              <option value="active">{t("contacts.status.active")}</option>
-              <option value="inactive">{t("contacts.status.inactive")}</option>
-            </select>
-          </div>
-          <div>
-            <button
-              type="submit"
-              className="h-10 rounded-md bg-navy px-4 text-sm font-semibold text-white"
-            >
-              {t("contacts.filter.apply")}
-            </button>
-          </div>
-        </form>
-      </section>
+      <ProductFilters
+        action="/products"
+        q={q}
+        categories={options.categories}
+        brands={options.brands}
+        units={options.units.filter((u) => !u.baseUnitId)}
+      />
 
       <section className="rounded-xl border border-line border-t-4 border-t-brand-blue bg-white p-4 shadow-sm sm:p-5 print:border-0 print:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -182,8 +147,7 @@ export default async function ProductsPage(props: {
             className="flex basis-full flex-wrap justify-end gap-2 2xl:flex-1 2xl:basis-auto"
             role="search"
           >
-            <input type="hidden" name="pageSize" value={q.pageSize} />
-            {q.status !== "all" && <input type="hidden" name="status" value={q.status} />}
+            <FilterCarry q={q} />
             <label className="sr-only" htmlFor="products-q">
               {t("common.search")}
             </label>

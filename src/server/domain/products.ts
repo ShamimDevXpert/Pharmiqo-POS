@@ -8,13 +8,19 @@ import {
   exists,
   ilike,
   inArray,
+  isNull,
   ne,
   or,
   sql,
   type SQL,
 } from "drizzle-orm";
 import type { BarcodeType } from "@/lib/barcode";
-import type { ProductInput, ProductListQuery, UpdateProductInput } from "@/lib/validation/products";
+import type {
+  PriceUpdateInput,
+  ProductInput,
+  ProductListQuery,
+  UpdateProductInput,
+} from "@/lib/validation/products";
 import { AuthError, type StaffContext } from "@/server/auth/context";
 import { getDb } from "@/server/db/client";
 import {
@@ -187,6 +193,11 @@ export async function listProducts(
   const where: SQL[] = [eq(product.organizationId, ctx.organization.id)];
   if (q.status === "active") where.push(eq(product.isActive, true));
   if (q.status === "inactive") where.push(eq(product.isActive, false));
+  if (q.category === "none") where.push(isNull(product.categoryId));
+  else if (q.category) where.push(eq(product.categoryId, q.category));
+  if (q.brand === "none") where.push(isNull(product.brandId));
+  else if (q.brand) where.push(eq(product.brandId, q.brand));
+  if (q.unit) where.push(eq(product.unitId, q.unit));
   if (q.q) {
     const like = `%${escapeLike(q.q)}%`;
     where.push(
@@ -251,9 +262,9 @@ export async function getProduct(ctx: StaffContext, id: string): Promise<Product
   return load(ctx, id);
 }
 
-/** Selects for the product form. */
+/** Selects for the product form (managers) and the list filters (viewers). */
 export async function productFormOptions(ctx: StaffContext) {
-  requireManage(ctx);
+  requireView(ctx);
   const db = getDb();
   const org = ctx.organization.id;
   const [units, categories, brands] = await Promise.all([
@@ -645,4 +656,91 @@ export async function deleteProduct(ctx: StaffContext, id: string): Promise<void
     }
     throw err;
   }
+}
+
+/**
+ * Update Price: set the default prices of many products in one transaction. Nothing is saved
+ * unless every row is current; unchanged rows are left untouched.
+ */
+export async function updateProductPrices(
+  ctx: StaffContext,
+  input: PriceUpdateInput,
+): Promise<{ updated: number }> {
+  requireManage(ctx);
+  const org = ctx.organization.id;
+  // Fixed lock order (by id) so two overlapping saves cannot deadlock.
+  const items = input.items
+    .map((item, index) => ({ ...item, index }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return getDb().transaction(async (tx) => {
+    const rows = await tx
+      .select({
+        id: product.id,
+        updatedAt: product.updatedAt,
+        purchasePrice: product.purchasePrice,
+        sellingPrice: product.sellingPrice,
+      })
+      .from(product)
+      .where(
+        and(
+          eq(product.organizationId, org),
+          inArray(
+            product.id,
+            items.map((i) => i.id),
+          ),
+        ),
+      )
+      .orderBy(asc(product.id))
+      .for("update");
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const problems: { path: string; message: string }[] = [];
+    for (const item of items) {
+      const row = byId.get(item.id);
+      if (!row) {
+        problems.push({ path: `items.${item.index}`, message: "This product no longer exists" });
+      } else if (row.updatedAt.getTime() !== new Date(item.expectedUpdatedAt).getTime()) {
+        problems.push({
+          path: `items.${item.index}`,
+          message: "Someone else changed this product",
+        });
+      }
+    }
+    if (problems.length) {
+      problems.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+      throw new DomainError(
+        409,
+        "STALE",
+        "Some products were changed by someone else. Nothing was saved; reload and try again.",
+        problems,
+      );
+    }
+    let updated = 0;
+    for (const item of items) {
+      const row = byId.get(item.id)!;
+      const sellingChanged = row.sellingPrice !== item.sellingPrice;
+      const purchaseChanged = row.purchasePrice !== item.purchasePrice;
+      if (!sellingChanged && !purchaseChanged) continue;
+      await tx
+        .update(product)
+        .set({ sellingPrice: item.sellingPrice, purchasePrice: item.purchasePrice })
+        .where(and(eq(product.id, item.id), eq(product.organizationId, org)));
+      await tx.insert(auditEvent).values({
+        organizationId: org,
+        actorUserId: ctx.user.id,
+        action: "product.price_updated",
+        entityType: "product",
+        entityId: item.id,
+        data: {
+          ...(sellingChanged
+            ? { sellingPrice: { from: row.sellingPrice, to: item.sellingPrice } }
+            : {}),
+          ...(purchaseChanged
+            ? { purchasePrice: { from: row.purchasePrice, to: item.purchasePrice } }
+            : {}),
+        },
+      });
+      updated += 1;
+    }
+    return { updated };
+  });
 }

@@ -16,6 +16,7 @@ import {
   Pill,
   Ruler,
   ShieldCheck,
+  Tags,
   UserCog,
   UserRound,
   Users,
@@ -44,6 +45,7 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   customerGroups: UsersRound,
   products: Package,
   productList: Pill,
+  updatePrice: Tags,
   units: Ruler,
   categories: FolderTree,
   brands: Factory,
@@ -92,7 +94,13 @@ export function AppShell(props: {
     return () => window.removeEventListener("keydown", onKey);
   }, [mobileOpen]);
 
-  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  // The most specific entry wins, so /products/update-price does not also light up /products.
+  const activeHref = props.nav
+    .flatMap((e) => (e.children ? e.children : [e]))
+    .map((l) => l.href)
+    .filter((href) => pathname === href || pathname.startsWith(`${href}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  const isActive = (href: string) => href === activeHref;
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   const linkItem = (item: ShellNavLink, compact: boolean, nested: boolean) => {

@@ -175,9 +175,24 @@ export const ProductStatusInput = z.object({
   expectedUpdatedAt: z.iso.datetime({ offset: true }),
 });
 
+/** "" = any, "none" = products without one, or an id. */
+const idOrNone = (message: string) =>
+  z
+    .string()
+    .optional()
+    .default("")
+    .refine((v) => v === "" || v === "none" || z.uuid().safeParse(v).success, message);
+
 export const ProductListQuery = z.object({
   q: z.string().trim().max(100).optional().default(""),
   status: z.enum(["all", "active", "inactive"]).optional().default("all"),
+  category: idOrNone("Invalid category"),
+  brand: idOrNone("Invalid brand"),
+  unit: z
+    .string()
+    .optional()
+    .default("")
+    .refine((v) => v === "" || z.uuid().safeParse(v).success, "Invalid unit"),
   page: z.coerce.number().int().min(1).max(100000).optional().default(1),
   pageSize: z.coerce
     .number()
@@ -192,3 +207,36 @@ export const ProductListQuery = z.object({
   dir: z.enum(["asc", "desc"]).optional().default("asc"),
 });
 export type ProductListQuery = z.infer<typeof ProductListQuery>;
+
+export const MAX_PRICE_ROWS = 100;
+
+/** Update Price: many products in one all-or-nothing save. */
+export const PriceUpdateInput = z.object({
+  items: z
+    .array(
+      z.object({
+        id: z.uuid("Unknown product"),
+        expectedUpdatedAt: z.iso.datetime({ offset: true }),
+        purchasePrice: z
+          .string()
+          .trim()
+          .optional()
+          .transform((v, ctx) =>
+            v ? price(v, ctx, 0, "Enter an amount of 0 or more, at most 2 decimals") : null,
+          ),
+        sellingPrice: z
+          .string("Selling price is required")
+          .trim()
+          .min(1, "Selling price is required")
+          .transform((v, ctx) => price(v, ctx, 1, "Enter an amount above 0, at most 2 decimals")),
+      }),
+    )
+    .min(1, "Nothing to save")
+    .max(MAX_PRICE_ROWS, `At most ${MAX_PRICE_ROWS} products per save`)
+    .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length, {
+      message: "A product appears twice",
+      // Ids are plain strings, so this still runs when a price in another row is invalid.
+      when: (payload) => !payload.issues.some((i) => i.path?.[i.path.length - 1] === "id"),
+    }),
+});
+export type PriceUpdateInput = z.infer<typeof PriceUpdateInput>;

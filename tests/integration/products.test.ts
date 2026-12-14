@@ -5,6 +5,7 @@ import { POST as postBrand } from "@/app/api/v1/brands/route";
 import { DELETE as deleteCategory } from "@/app/api/v1/categories/[id]/route";
 import { POST as postCategory } from "@/app/api/v1/categories/route";
 import { GET as exportProducts } from "@/app/api/v1/products/export/route";
+import { PUT as putPrices } from "@/app/api/v1/products/prices/route";
 import {
   DELETE as deleteProduct,
   GET as getProduct,
@@ -672,5 +673,173 @@ describe("products", () => {
       (await create("owner_a", body({ name: "Napa again", sku: "1001", barcodes: ["NAPA-PACK"] })))
         .status,
     ).toBe(201);
+  });
+});
+
+describe("product filters and Update Price (M03.04)", () => {
+  let a: P;
+  let b: P;
+  let c: P;
+  const prices = (who: string, items: unknown) =>
+    putPrices(req("PUT", "/api/v1/products/prices", { who, body: { items } }), noParams);
+  const row = (p: P, over: Record<string, unknown> = {}) => ({
+    id: p.id,
+    expectedUpdatedAt: p.updatedAt,
+    purchasePrice: p.purchasePrice === null ? "" : (p.purchasePrice / 100).toFixed(2),
+    sellingPrice: (p.sellingPrice / 100).toFixed(2),
+    ...over,
+  });
+  const reload = async (p: P) => (await (await fetchOne("owner_a", p.id)).json()) as P;
+  const priceEvents = (p: P) =>
+    db
+      .select()
+      .from(auditEvent)
+      .where(and(eq(auditEvent.entityId, p.id), eq(auditEvent.action, "product.price_updated")));
+
+  beforeAll(async () => {
+    const mk = async (over: Record<string, unknown>) =>
+      (await (await create("owner_a", body({ packs: [], ...over }))).json()) as P;
+    a = await mk({ name: "Filter A", purchasePrice: "10", sellingPrice: "12" });
+    b = await mk({
+      name: "Filter B",
+      unitId: ids.box.id,
+      categoryId: "",
+      brandId: "",
+      purchasePrice: "",
+      sellingPrice: "5",
+    });
+    c = await mk({ name: "Filter C", brandId: "", purchasePrice: "1", sellingPrice: "2" });
+  });
+
+  it("filters by category, brand and stock unit, alone and combined, in list and export", async () => {
+    const names = async (query: string) =>
+      (await list("owner_a", `?pageSize=100&q=Filter&${query}`)).items.map((p) => p.name);
+    expect(await names(`category=${ids.catA.id}`)).toEqual(["Filter A", "Filter C"]);
+    expect(await names("category=none")).toEqual(["Filter B"]);
+    expect(await names(`brand=${ids.brandA.id}`)).toEqual(["Filter A"]);
+    expect(await names("brand=none")).toEqual(["Filter B", "Filter C"]);
+    expect(await names(`unit=${ids.box.id}`)).toEqual(["Filter B"]);
+    expect(await names(`category=${ids.catA.id}&brand=none`)).toEqual(["Filter C"]);
+    // Another organization's ids match nothing; malformed ids are refused.
+    expect(await names(`category=${ids.catB.id}`)).toEqual([]);
+    expect(await names(`unit=${ids.unitB.id}`)).toEqual([]);
+    expect(
+      (
+        await listProducts(
+          req("GET", "/api/v1/products?category=abc", { who: "owner_a" }),
+          noParams,
+        )
+      ).status,
+    ).toBe(422);
+    const csv = await exportProducts(
+      req("GET", `/api/v1/products/export?format=csv&q=Filter&brand=none`, { who: "owner_a" }),
+      noParams,
+    );
+    const text = new TextDecoder().decode(new Uint8Array(await csv.arrayBuffer()).slice(3));
+    expect(
+      text
+        .split("\r\n")
+        .filter(Boolean)
+        .slice(1)
+        .map((l) => l.split(",")[0]),
+    ).toEqual(["Filter B", "Filter C"]);
+  });
+
+  it("Update Price needs catalog.manage", async () => {
+    expect((await prices("viewer_a", [row(a)])).status).toBe(403);
+    expect((await prices("cashier_a", [row(a)])).status).toBe(403);
+  });
+
+  it("validates every row and saves nothing when one is invalid", async () => {
+    const res = await prices("owner_a", [
+      row(a, { sellingPrice: "20" }),
+      row(b, { sellingPrice: "0" }),
+      row(c, { purchasePrice: "-1", sellingPrice: "1.999" }),
+    ]);
+    expect(res.status).toBe(422);
+    expect(await paths(res)).toEqual([
+      "items.1.sellingPrice",
+      "items.2.purchasePrice",
+      "items.2.sellingPrice",
+    ]);
+    expect((await reload(a)).sellingPrice).toBe(1200);
+    expect((await prices("owner_a", [])).status).toBe(422);
+    expect(await paths(await prices("owner_a", [row(a), row(a)]))).toEqual(["items"]);
+    expect(
+      (
+        await prices(
+          "owner_a",
+          Array.from({ length: 101 }, () => row(a)),
+        )
+      ).status,
+    ).toBe(422);
+  });
+
+  it("is all-or-nothing when a row is stale, missing or from another organization", async () => {
+    const other = (await list("owner_b")).items[0]!;
+    const res = await prices("owner_a", [
+      row(a, { sellingPrice: "20" }),
+      row(b, { expectedUpdatedAt: "2020-01-01T00:00:00.000Z" }),
+      row(other),
+      { ...row(c), id: "11111111-1111-4111-8111-111111111111" },
+    ]);
+    expect(res.status).toBe(409);
+    const e = await errOf(res);
+    expect(e.error.code).toBe("STALE");
+    expect(e.error.details).toEqual([
+      { path: "items.1", message: "Someone else changed this product" },
+      { path: "items.2", message: "This product no longer exists" },
+      { path: "items.3", message: "This product no longer exists" },
+    ]);
+    expect((await reload(a)).sellingPrice).toBe(1200);
+    expect(await priceEvents(a)).toHaveLength(0);
+    // The other organization's product is untouched.
+    expect((await list("owner_b")).items[0]!.updatedAt).toBe(other.updatedAt);
+  });
+
+  it("saves changed rows with audit and leaves unchanged rows alone", async () => {
+    const res = await prices("owner_a", [
+      row(a, { purchasePrice: "10.50", sellingPrice: "13" }),
+      row(b), // unchanged
+      row(c, { purchasePrice: "" }), // cost cleared
+    ]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ updated: 2 });
+    const [a2, b2, c2] = await Promise.all([reload(a), reload(b), reload(c)]);
+    expect(a2).toMatchObject({ purchasePrice: 1050, sellingPrice: 1300 });
+    expect(b2.updatedAt).toBe(b.updatedAt);
+    expect(c2).toMatchObject({ purchasePrice: null, sellingPrice: 200 });
+    expect((await priceEvents(a)).map((ev) => ev.data)).toEqual([
+      { sellingPrice: { from: 1200, to: 1300 }, purchasePrice: { from: 1000, to: 1050 } },
+    ]);
+    expect(await priceEvents(b)).toHaveLength(0);
+    expect((await priceEvents(c)).map((ev) => ev.data)).toEqual([
+      { purchasePrice: { from: 100, to: null } },
+    ]);
+    // The timestamps used above are now stale for the changed rows.
+    expect((await prices("owner_a", [row(a, { sellingPrice: "14" })])).status).toBe(409);
+    expect((await prices("owner_a", [row(a2, { sellingPrice: "14" })])).status).toBe(200);
+  });
+
+  it("two overlapping saves: exactly one wins", async () => {
+    const fresh = await Promise.all([reload(a), reload(b), reload(c)]);
+    const [x, y] = await Promise.all([
+      prices("owner_a", [
+        row(fresh[0], { sellingPrice: "30" }),
+        row(fresh[1], { sellingPrice: "31" }),
+        row(fresh[2], { sellingPrice: "32" }),
+      ]),
+      prices("owner_a", [
+        row(fresh[2], { sellingPrice: "42" }),
+        row(fresh[1], { sellingPrice: "41" }),
+        row(fresh[0], { sellingPrice: "40" }),
+      ]),
+    ]);
+    expect([x.status, y.status].sort()).toEqual([200, 409]);
+    const after = (await Promise.all([reload(a), reload(b), reload(c)])).map((p) => p.sellingPrice);
+    expect([
+      [3000, 3100, 3200],
+      [4000, 4100, 4200],
+    ]).toContainEqual(after);
   });
 });
