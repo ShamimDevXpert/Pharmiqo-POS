@@ -69,6 +69,12 @@ const NAV: (NavLink | NavGroup)[] = [
         icon: "updatePrice",
         permission: "catalog.manage",
       },
+      {
+        href: "/products/labels",
+        labelKey: "nav.printLabels",
+        icon: "printLabels",
+        permission: ["products.view", "catalog.manage"],
+      },
       { href: "/units", labelKey: "nav.units", icon: "units", permission: "catalog.manage" },
       {
         href: "/categories",

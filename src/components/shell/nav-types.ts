@@ -13,6 +13,7 @@ export type ShellNavIcon =
   | "products"
   | "productList"
   | "updatePrice"
+  | "printLabels"
   | "units"
   | "categories"
   | "brands";

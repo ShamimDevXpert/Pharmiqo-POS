@@ -17,6 +17,7 @@ import {
 import type { BarcodeType } from "@/lib/barcode";
 import type {
   PriceUpdateInput,
+  ProductSearchQuery,
   ProductInput,
   ProductListQuery,
   UpdateProductInput,
@@ -743,4 +744,97 @@ export async function updateProductPrices(
     }
     return { updated };
   });
+}
+
+/** A product as pickers and labels need it: never the purchase price. */
+export type ProductHit = {
+  id: string;
+  name: string;
+  genericName: string | null;
+  strength: string | null;
+  sku: string;
+  barcodeType: BarcodeType;
+  unitShortName: string;
+  /** Poisha per stock unit. */
+  sellingPrice: number;
+  /** The whole search text is this product's SKU or one of its barcodes (a scan). */
+  exact: boolean;
+};
+
+const hitSelection = {
+  id: product.id,
+  name: product.name,
+  genericName: product.genericName,
+  strength: product.strength,
+  sku: product.sku,
+  barcodeType: product.barcodeType,
+  unitShortName: unit.shortName,
+  sellingPrice: product.sellingPrice,
+};
+// The join keeps column names table-qualified, which the barcode sub-queries below rely on.
+const hits = () =>
+  getDb().select(hitSelection).from(product).innerJoin(unit, eq(unit.id, product.unitId));
+
+/**
+ * Picker search over active products: every word must appear in the name, generic name,
+ * strength, SKU or a barcode. A scanned code (exact SKU or barcode, any case) comes first.
+ */
+export async function searchProducts(
+  ctx: StaffContext,
+  q: ProductSearchQuery,
+): Promise<{ items: ProductHit[] }> {
+  requireView(ctx);
+  const db = getDb();
+  const hasCode = (match: SQL) =>
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(productBarcode)
+        .where(and(eq(productBarcode.productId, product.id), match)),
+    );
+  const where: SQL[] = [
+    eq(product.organizationId, ctx.organization.id),
+    eq(product.isActive, true),
+  ];
+  for (const word of q.q.split(/\s+/).filter(Boolean).slice(0, 6)) {
+    const like = `%${escapeLike(word)}%`;
+    where.push(
+      or(
+        ilike(product.name, like),
+        ilike(product.genericName, like),
+        ilike(product.strength, like),
+        ilike(product.sku, like),
+        hasCode(ilike(productBarcode.code, like)),
+      )!,
+    );
+  }
+  const code = q.q.toLowerCase();
+  const exact = sql<boolean>`(lower(${product.sku}) = ${code} or ${hasCode(sql`lower(${productBarcode.code}) = ${code}`)})`;
+  const rows = await db
+    .select({ ...hitSelection, exact })
+    .from(product)
+    .innerJoin(unit, eq(unit.id, product.unitId))
+    .where(and(...where))
+    .orderBy(
+      sql`case when ${exact} then 0 when ${product.name} ilike ${`${escapeLike(q.q)}%`} then 1 else 2 end`,
+      sql`lower(${product.name})`,
+      asc(product.id),
+    )
+    .limit(q.limit);
+  return { items: rows };
+}
+
+/** Active products of this organization among `ids`, in the order asked; others are left out. */
+export async function productsForLabels(ctx: StaffContext, ids: string[]): Promise<ProductHit[]> {
+  requireView(ctx);
+  if (!ids.length) return [];
+  const rows = await hits().where(
+    and(
+      eq(product.organizationId, ctx.organization.id),
+      eq(product.isActive, true),
+      inArray(product.id, ids),
+    ),
+  );
+  const byId = new Map(rows.map((r) => [r.id, { ...r, exact: false }]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
 }

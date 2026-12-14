@@ -240,3 +240,12 @@ export const PriceUpdateInput = z.object({
     }),
 });
 export type PriceUpdateInput = z.infer<typeof PriceUpdateInput>;
+
+export const MAX_SEARCH_RESULTS = 20;
+
+/** Product picker search (labels now; purchases and POS later). */
+export const ProductSearchQuery = z.object({
+  q: z.string().trim().min(1, "Type a name or scan a code").max(100, "At most 100 characters"),
+  limit: z.coerce.number().int().min(1).max(MAX_SEARCH_RESULTS).optional().default(10),
+});
+export type ProductSearchQuery = z.infer<typeof ProductSearchQuery>;

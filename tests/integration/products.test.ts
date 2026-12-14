@@ -13,9 +13,11 @@ import {
 } from "@/app/api/v1/products/[id]/route";
 import { PUT as putStatus } from "@/app/api/v1/products/[id]/status/route";
 import { GET as listProducts, POST as postProduct } from "@/app/api/v1/products/route";
+import { GET as searchProducts } from "@/app/api/v1/products/search/route";
 import { DELETE as deleteUnit, PATCH as patchUnit } from "@/app/api/v1/units/[id]/route";
 import { POST as postUnit } from "@/app/api/v1/units/route";
 import { gtinCheckDigit } from "@/lib/barcode";
+import type { StaffContext } from "@/server/auth/context";
 import { createStaff } from "@/server/auth/staff";
 import {
   auditEvent,
@@ -26,6 +28,7 @@ import {
   rolePermission,
 } from "@/server/db/schema";
 import { ensureOrganization } from "@/server/domain/organization";
+import { productsForLabels } from "@/server/domain/products";
 import { authPost, cookieFrom, freshIp } from "../support/auth-http";
 import { openTestDb, resetTestDatabase } from "../support/db";
 
@@ -841,5 +844,157 @@ describe("product filters and Update Price (M03.04)", () => {
       [3000, 3100, 3200],
       [4000, 4100, 4200],
     ]).toContainEqual(after);
+  });
+});
+
+describe("product search for pickers (M03.05)", () => {
+  type Hit = {
+    id: string;
+    name: string;
+    strength: string | null;
+    sku: string;
+    barcodeType: string;
+    unitShortName: string;
+    sellingPrice: number;
+    exact: boolean;
+  };
+  const search = (who: string | undefined, query: string) =>
+    searchProducts(req("GET", `/api/v1/products/search${query}`, { who }), noParams);
+  const hits = async (who: string, q: string, extra = "") => {
+    const res = await search(who, `?q=${encodeURIComponent(q)}${extra}`);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { items: Hit[] }).items;
+  };
+  const names = async (who: string, q: string, extra = "") =>
+    (await hits(who, q, extra)).map((h) => h.name);
+  const made = async (who: string, over: Record<string, unknown>) => {
+    const res = await create(who, body({ packs: [], categoryId: "", brandId: "", ...over }));
+    expect(res.status, JSON.stringify(over)).toBe(201);
+    return (await res.json()) as P;
+  };
+  const scanned = ean13("894110000777");
+
+  beforeAll(async () => {
+    await made("owner_a", { name: "Zylo", strength: "500 mg", genericName: "Zylometazol" });
+    await made("owner_a", { name: "Zylo", strength: "250 mg", genericName: "Zylometazol" });
+    await made("owner_a", { name: "Qorvex", sku: "ZX9-K", barcodes: [scanned] });
+    // Sorts before Qorvex by name and mentions both of its codes in its own name.
+    await made("owner_a", { name: `Aardvark zx9-k ${scanned}` });
+    const off = await made("owner_a", { name: "Zylo Retired" });
+    const res = await putStatus(
+      req("PUT", `/api/v1/products/${off.id}/status`, {
+        who: "owner_a",
+        body: { active: false, expectedUpdatedAt: off.updatedAt },
+      }),
+      idParams(off.id),
+    );
+    expect(res.status).toBe(200);
+    await made("owner_b", { name: "Zylo Elsewhere", unitId: ids.unitB.id });
+  });
+
+  it("needs a session and products.view or catalog.manage", async () => {
+    expect((await search(undefined, "?q=zylo")).status).toBe(401);
+    expect((await search("cashier_a", "?q=zylo")).status).toBe(403);
+    expect((await search("viewer_a", "?q=zylo")).status).toBe(200);
+    expect((await search("manager_a", "?q=zylo")).status).toBe(200);
+  });
+
+  it("validates the query", async () => {
+    for (const query of [
+      "",
+      "?q=",
+      "?q=%20%20",
+      `?q=${"x".repeat(101)}`,
+      "?q=a&limit=21",
+      "?q=a&limit=0",
+    ]) {
+      const res = await search("owner_a", query);
+      expect(res.status, query).toBe(422);
+      expect((await errOf(res)).error.code).toBe("VALIDATION");
+    }
+  });
+
+  it("finds active products of this organization by every word, in any field", async () => {
+    expect(await names("owner_a", "zylo")).toEqual(["Zylo", "Zylo"]);
+    expect((await hits("owner_a", "ZYLO 500")).map((h) => h.strength)).toEqual(["500 mg"]);
+    expect((await hits("owner_a", "250 zylomet")).map((h) => h.strength)).toEqual(["250 mg"]);
+    expect(await names("owner_a", "zylo qorvex")).toEqual([]);
+    // SKU and barcode fragments.
+    expect(await names("owner_a", "x9-")).toEqual([`Aardvark zx9-k ${scanned}`, "Qorvex"]);
+    expect(await names("owner_a", scanned.slice(3, 11))).toEqual([
+      `Aardvark zx9-k ${scanned}`,
+      "Qorvex",
+    ]);
+    expect(await names("owner_b", "zylo")).toEqual(["Zylo Elsewhere"]);
+    expect(await names("owner_b", "qorvex")).toEqual([]);
+    // LIKE wildcards are literal text.
+    expect(await names("owner_a", "%")).toEqual([]);
+    expect(await names("owner_a", "zyl_")).toEqual([]);
+  });
+
+  it("puts a scanned SKU or barcode first and marks it exact", async () => {
+    for (const code of ["zx9-k", "ZX9-K", scanned]) {
+      const found = await hits("owner_a", code);
+      expect(
+        found.map((h) => [h.name, h.exact]),
+        code,
+      ).toEqual([
+        ["Qorvex", true],
+        [`Aardvark zx9-k ${scanned}`, false],
+      ]);
+    }
+    // A name that starts with the text comes before one that only contains it.
+    expect((await hits("owner_a", "zx9")).every((h) => !h.exact)).toBe(true);
+    await made("owner_a", { name: "K-Aardvark" });
+    expect(await names("owner_a", "aardvark")).toEqual([`Aardvark zx9-k ${scanned}`, "K-Aardvark"]);
+  });
+
+  it("never returns the purchase price and respects the limit", async () => {
+    for (const who of ["owner_a", "viewer_a"]) {
+      const [hit] = await hits(who, "qorvex");
+      expect(Object.keys(hit!).sort()).toEqual([
+        "barcodeType",
+        "exact",
+        "genericName",
+        "id",
+        "name",
+        "sellingPrice",
+        "sku",
+        "strength",
+        "unitShortName",
+      ]);
+      expect(hit).toMatchObject({ sku: "ZX9-K", sellingPrice: 120, unitShortName: "Tab" });
+    }
+    for (let i = 1; i <= 12; i++)
+      await made("owner_a", { name: `Limitane ${String(i).padStart(2, "0")}` });
+    expect(await names("owner_a", "limitane")).toHaveLength(10);
+    expect(await names("owner_a", "limitane", "&limit=20")).toHaveLength(12);
+    expect(await names("owner_a", "limitane", "&limit=3")).toEqual([
+      "Limitane 01",
+      "Limitane 02",
+      "Limitane 03",
+    ]);
+  });
+  it("label products: active, own organization, in the order asked, without cost", async () => {
+    const [zylo500, zylo250] = await hits("owner_a", "zylo");
+    const [qorvex] = await hits("owner_a", "qorvex");
+    const [foreign] = await hits("owner_b", "zylo");
+    const [retired] = await db.select().from(product).where(eq(product.name, "Zylo Retired"));
+    const ctxOf = (permissions: string[]) =>
+      ({
+        organization: { id: retired!.organizationId, name: "A", nameBn: null },
+        permissions: new Set(permissions),
+      }) as unknown as StaffContext;
+    const asked = [qorvex!.id, foreign!.id, retired!.id, zylo250!.id, zylo500!.id];
+    for (const permission of ["products.view", "catalog.manage"]) {
+      const found = await productsForLabels(ctxOf([permission]), asked);
+      expect(found.map((p) => p.id)).toEqual([qorvex!.id, zylo250!.id, zylo500!.id]);
+      expect(found[0]).toEqual({ ...qorvex, exact: false });
+      expect(Object.keys(found[0]!)).not.toContain("purchasePrice");
+    }
+    expect(await productsForLabels(ctxOf(["products.view"]), [])).toEqual([]);
+    await expect(productsForLabels(ctxOf(["dashboard.view"]), asked)).rejects.toMatchObject({
+      status: 403,
+    });
   });
 });

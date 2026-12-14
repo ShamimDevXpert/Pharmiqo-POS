@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- static SVG logos */
 import {
+  Barcode,
   BadgePercent,
   ChevronDown,
   Factory,
@@ -46,6 +47,7 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   products: Package,
   productList: Pill,
   updatePrice: Tags,
+  printLabels: Barcode,
   units: Ruler,
   categories: FolderTree,
   brands: Factory,

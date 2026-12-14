@@ -109,3 +109,9 @@ Reading needs `products.view` or `catalog.manage`; writing needs `catalog.manage
 ### Filters and Update Price (M03.04)
 
 `GET /api/v1/products` and its export also take `category` and `brand` (an id or `none`) and `unit` (a stock unit id). `PUT /api/v1/products/prices` (`catalog.manage`) `{items: [{id, expectedUpdatedAt, purchasePrice?, sellingPrice}]}` with 1–100 distinct products → `{updated}`; all-or-nothing. Errors: `422 VALIDATION` (`items.2.sellingPrice`), `409 STALE` with `details` naming each stale or missing row (`items.1`).
+
+### Product search and labels (M03.05)
+
+`GET /api/v1/products/search?q=&limit=` (`products.view` or `catalog.manage`; `q` 1–100 characters, `limit` 1–20, default 10) → `{items: [{id, name, genericName, strength, sku, barcodeType, unitShortName, sellingPrice, exact}]}`. Active products of the caller's organization only; every word of `q` must appear in the name, generic name, strength, SKU or a barcode. A product whose SKU or barcode equals `q` (any case) comes first with `exact: true`. The purchase price is never returned. Errors: `422 VALIDATION`.
+
+Print Labels has no write API: `/products/labels` builds a request in the URL (`items=<id>:<n>,…`, `layout`, `show`, `start`) and `/products/labels/preview` renders it. Limits: 500 labels per product, 1000 labels and 50 products per print.
