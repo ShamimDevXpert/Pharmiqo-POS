@@ -5,6 +5,7 @@ import {
   Barcode,
   ClipboardList,
   CirclePlus,
+  Undo2,
   ShoppingBasket,
   BadgePercent,
   ChevronDown,
@@ -57,6 +58,7 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   purchases: ShoppingBasket,
   purchaseList: ClipboardList,
   purchaseAdd: CirclePlus,
+  purchaseReturn: Undo2,
 };
 const COLLAPSE_KEY = "pharmiqo.sidebarCollapsed";
 

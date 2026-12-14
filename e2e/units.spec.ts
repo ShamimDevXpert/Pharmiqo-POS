@@ -54,6 +54,10 @@ test.describe("units (M03.01)", () => {
     await page.screenshot({ path: `qa-artifacts/M03.01/dialog-${info.project.name}.png` });
     await add.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("status")).toHaveText("Unit added.");
+    // Other specs add units too: search, so both rows are on the first page.
+    await page.getByRole("searchbox", { name: "Search" }).fill(tag);
+    await page.getByRole("button", { name: "Search" }).click();
+    await expect(page).toHaveURL(/q=/);
     const pack = rowOf(page, packName);
     await expect(pack).toContainText("1 Strp = 10 Tab");
     await noSeriousA11y(page);

@@ -1,10 +1,10 @@
 "use client";
 
-import { Banknote, Undo2 } from "lucide-react";
+import { ArrowLeftRight, Banknote, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { parseDisplayDate } from "@/lib/dates";
-import { t } from "@/lib/i18n";
+import { t, type MessageKey } from "@/lib/i18n";
 import { formatTaka } from "@/lib/money";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/payments";
 
@@ -29,17 +29,27 @@ function readErrors(status: number, payload: ApiError): Record<string, string> {
   return next;
 }
 
+type Kind = "purchase" | "supplier" | "refund" | "adjustment";
+const TEXT: Record<Kind, { label: MessageKey; due: MessageKey; save: MessageKey }> = {
+  purchase: { label: "payments.add", due: "payments.duePurchase", save: "payments.save" },
+  supplier: { label: "payments.pay", due: "payments.dueSupplier", save: "payments.save" },
+  refund: { label: "returns.refund", due: "returns.refundDue", save: "returns.refundSave" },
+  adjustment: { label: "returns.adjust", due: "returns.adjustDue", save: "returns.adjustSave" },
+};
+
 /**
  * D01 §5.3 "Add payment" for one purchase, or D01 §3.5 "Pay" for a supplier (the amount is
- * then spread over the unpaid purchases, oldest first). The server refuses more than is due.
+ * then spread over the unpaid purchases, oldest first). For a purchase return (D49) it records
+ * a refund received from the supplier, or sets the return against what its purchase still owes.
+ * The server refuses more than is due.
  */
 export function PaymentDialog(props: {
   /** Where the payment is posted. */
   endpoint: string;
   /** Who or what is paid: a purchase reference or a supplier name. */
   name: string;
-  kind: "purchase" | "supplier";
-  /** Poisha still due. */
+  kind: Kind;
+  /** Poisha still due: the most this entry may be. */
   due: number;
   /** Today, DD-MM-YYYY (business time zone). */
   today: string;
@@ -87,7 +97,13 @@ export function PaymentDialog(props: {
       const res = await fetch(props.endpoint, {
         method: "POST",
         headers: { "content-type": "application/json", "idempotency-key": key },
-        body: JSON.stringify({ ...v, paidOn }),
+        body: JSON.stringify(
+          props.kind === "refund"
+            ? { ...v, paidOn, kind: "refund" }
+            : props.kind === "adjustment"
+              ? { ...v, paidOn, kind: "adjustment", method: undefined }
+              : { ...v, paidOn },
+        ),
       });
       if (res.ok) {
         dialog.current?.close();
@@ -116,7 +132,10 @@ export function PaymentDialog(props: {
         {errors[path]}
       </p>
     );
-  const label = t(props.kind === "supplier" ? "payments.pay" : "payments.add");
+  const text = TEXT[props.kind];
+  const label = t(text.label);
+  const adjusting = props.kind === "adjustment";
+  const tone = adjusting ? "bg-blue-700 hover:bg-blue-800" : "bg-emerald-700 hover:bg-emerald-800";
 
   return (
     <>
@@ -131,11 +150,16 @@ export function PaymentDialog(props: {
         aria-label={`${label}: ${props.name}`}
         className={
           props.compact
-            ? "h-8 rounded-md bg-emerald-700 px-2.5 text-xs font-semibold text-white hover:bg-emerald-800"
-            : "flex h-10 items-center gap-1.5 rounded-md bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800"
+            ? `h-8 rounded-md px-2.5 text-xs font-semibold text-white ${tone}`
+            : `flex h-10 items-center gap-1.5 rounded-md px-4 text-sm font-semibold text-white ${tone}`
         }
       >
-        {!props.compact && <Banknote aria-hidden className="size-4" />}
+        {!props.compact &&
+          (adjusting ? (
+            <ArrowLeftRight aria-hidden className="size-4" />
+          ) : (
+            <Banknote aria-hidden className="size-4" />
+          ))}
         {label}
       </button>
       <dialog
@@ -148,9 +172,7 @@ export function PaymentDialog(props: {
             {label}: {props.name}
           </h2>
           <p className="mt-1 text-sm text-muted">
-            {t(props.kind === "supplier" ? "payments.dueSupplier" : "payments.duePurchase", {
-              amount: formatTaka(props.due),
-            })}
+            {t(text.due, { amount: formatTaka(props.due) })}
           </p>
           {errors.form && (
             <p role="alert" className="mt-3 text-sm text-danger">
@@ -173,7 +195,7 @@ export function PaymentDialog(props: {
               />
               {errorOf("amount")}
             </div>
-            <div>
+            <div hidden={adjusting}>
               <label className={labelCls} htmlFor={`${uid}-method`}>
                 {t("payments.field.method")}
               </label>
@@ -193,7 +215,13 @@ export function PaymentDialog(props: {
             </div>
             <div>
               <label className={labelCls} htmlFor={`${uid}-paidOn`}>
-                {t("payments.field.paidOn")}
+                {t(
+                  props.kind === "refund"
+                    ? "returns.field.receivedOn"
+                    : adjusting
+                      ? "returns.field.adjustedOn"
+                      : "payments.field.paidOn",
+                )}
               </label>
               <input
                 {...field("paidOn")}
@@ -247,9 +275,9 @@ export function PaymentDialog(props: {
             <button
               type="submit"
               disabled={busy}
-              className="h-9 rounded-md bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-60"
+              className={`h-9 rounded-md px-4 text-sm font-semibold text-white disabled:opacity-60 ${tone}`}
             >
-              {busy ? t("common.saving") : t("payments.save")}
+              {busy ? t("common.saving") : t(text.save)}
             </button>
           </div>
         </form>
@@ -259,14 +287,24 @@ export function PaymentDialog(props: {
 }
 
 /** Undo a payment with an opposite entry; the reason is kept with it. */
-export function ReversePaymentButton(props: { id: string; amount: number; paidOn: string }) {
+export function ReversePaymentButton(props: {
+  id: string;
+  amount: number;
+  paidOn: string;
+  /** Where the reversal is posted; a supplier payment by default. */
+  endpoint?: string;
+  /** Wording for something other than a payment to the supplier. */
+  whatKey?: MessageKey;
+  titleKey?: MessageKey;
+  confirmKey?: MessageKey;
+}) {
   const router = useRouter();
   const uid = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const what = t("payments.reverseWhat", {
+  const what = t(props.whatKey ?? "payments.reverseWhat", {
     amount: formatTaka(props.amount),
     date: props.paidOn,
   });
@@ -276,7 +314,7 @@ export function ReversePaymentButton(props: { id: string; amount: number; paidOn
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/v1/supplier-payments/${props.id}/reverse`, {
+      const res = await fetch(props.endpoint ?? `/api/v1/supplier-payments/${props.id}/reverse`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ reason }),
@@ -318,9 +356,11 @@ export function ReversePaymentButton(props: { id: string; amount: number; paidOn
       >
         <form onSubmit={reverse} noValidate className="p-5 text-left whitespace-normal">
           <h2 id={`${uid}-title`} className="text-base font-semibold text-navy">
-            {t("payments.reverseTitle")}
+            {t(props.titleKey ?? "payments.reverseTitle")}
           </h2>
-          <p className="mt-2 text-sm text-muted">{t("payments.reverseConfirm", { what })}</p>
+          <p className="mt-2 text-sm text-muted">
+            {t(props.confirmKey ?? "payments.reverseConfirm", { what })}
+          </p>
           <label className={`${labelCls} mt-4 block`} htmlFor={`${uid}-reason`}>
             {t("payments.field.reason")}
           </label>

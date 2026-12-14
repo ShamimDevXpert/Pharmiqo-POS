@@ -11,6 +11,11 @@ export const PAYMENT_METHODS = [
   "other",
 ] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+/**
+ * What a payment row can carry: a method someone chose, or `return_credit` for the value of a
+ * purchase return set against the purchase (written only by the return's adjustment, D49).
+ */
+export type LedgerMethod = PaymentMethod | "return_credit";
 
 /** D01 §5.2, plus "none" for a purchase that is not received yet (nothing is owed). */
 export type PaymentStatus = "none" | "paid" | "due" | "partial" | "overdue" | "partial_overdue";

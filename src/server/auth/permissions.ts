@@ -27,7 +27,11 @@ export const PERMISSIONS = {
   "stock.opening": { group: "Stock", label: "Add and reverse opening stock" },
   "purchases.view": { group: "Purchases", label: "View purchases and purchase costs" },
   "purchases.manage": { group: "Purchases", label: "Add, edit, receive and delete purchases" },
-  "purchases.pay": { group: "Purchases", label: "Record and reverse payments to suppliers" },
+  "purchases.pay": {
+    group: "Purchases",
+    label: "Record and reverse payments to suppliers and refunds from them",
+  },
+  "purchases.return": { group: "Purchases", label: "Return purchased goods to the supplier" },
   // Reserved for screens that are not built yet (M09 settings, M08 reports). Not offered in the
   // role editor until their screen exists, so no role appears to grant a feature that is missing.
   "branches.manage": { group: "Settings", label: "Manage business locations", ready: false },
@@ -69,6 +73,7 @@ export const SYSTEM_ROLES = {
       "purchases.view",
       "purchases.manage",
       "purchases.pay",
+      "purchases.return",
     ] satisfies Permission[],
   },
   Cashier: {

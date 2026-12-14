@@ -40,6 +40,11 @@ erDiagram
   purchase ||--o{ supplier_payment : "paid by"
   contact ||--o{ supplier_payment : "paid to"
   supplier_payment |o--o| supplier_payment : reverses
+  purchase ||--o{ purchase_return : "returned by"
+  purchase_return ||--o{ purchase_return_line : has
+  purchase_line ||--o{ purchase_return_line : "returned from"
+  purchase_return ||--o{ purchase_return_settlement : "settled by"
+  purchase_return_settlement |o--o| supplier_payment : "adjustment writes"
   register ||--o{ shift : opens
   shift ||--o{ sale : records
   sale ||--o{ sale_line : has
@@ -61,3 +66,6 @@ A received `purchase` and its lines are refused any change by database triggers 
 are CHECK constraints.
 `supplier_payment` is append-only by trigger (D43): a payment has a positive amount, a reversal a negative
 one and a unique `reverses_id`; paid and due of a purchase are sums over it and are stored nowhere else.
+`purchase_return`, its lines and its settlements are append-only by trigger (D47, D49); a return's `total`
+must equal the sum of its lines when the transaction commits; a settlement with method `return_credit` must
+point at its `supplier_payment` row and no other settlement may.

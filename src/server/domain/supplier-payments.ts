@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { businessDate } from "@/lib/dates";
 import { formatTaka } from "@/lib/money";
-import { dueDate, paymentStatus, type PaymentMethod, type PaymentStatus } from "@/lib/payments";
+import { dueDate, paymentStatus, type LedgerMethod, type PaymentStatus } from "@/lib/payments";
 import type { SupplierPaymentInput } from "@/lib/validation/payments";
 import { AuthError, type StaffContext } from "@/server/auth/context";
 import { getDb } from "@/server/db/client";
@@ -67,7 +67,7 @@ export function figures(p: {
   };
 }
 
-type LockedPurchase = {
+export type LockedPurchase = {
   id: string;
   branchId: string;
   supplierId: string;
@@ -76,7 +76,7 @@ type LockedPurchase = {
   total: number;
 };
 
-async function paidOf(tx: Tx, purchaseId: string): Promise<number> {
+export async function paidOf(tx: Tx, purchaseId: string): Promise<number> {
   const [r] = await tx
     .select({ paid: sql<string>`coalesce(sum(${supplierPayment.amount}), 0)::text` })
     .from(supplierPayment)
@@ -92,7 +92,7 @@ export async function recordPayment(
   tx: Tx,
   ctx: StaffContext,
   p: LockedPurchase,
-  input: SupplierPaymentInput,
+  input: Omit<SupplierPaymentInput, "method"> & { method: LedgerMethod },
   groupId: string | null = null,
 ): Promise<{ id: string; due: number }> {
   if (p.status !== "received") {
@@ -147,7 +147,8 @@ export async function recordPayment(
   return { id: row.id, due: due - input.amount };
 }
 
-async function lockPurchase(tx: Tx, ctx: StaffContext, id: string): Promise<LockedPurchase> {
+/** The purchase row, locked for this transaction; 404 outside the caller's branches. */
+export async function lockPurchase(tx: Tx, ctx: StaffContext, id: string): Promise<LockedPurchase> {
   const [p] = await tx
     .select({
       id: purchase.id,
@@ -185,6 +186,67 @@ export async function payPurchase(
   );
 }
 
+/**
+ * Write the opposite of one payment of a purchase whose row the caller holds locked. Once per
+ * payment; a reversal itself cannot be reversed.
+ */
+export async function reversePaymentRow(
+  tx: Tx,
+  ctx: StaffContext,
+  p: LockedPurchase,
+  paymentId: string,
+  reason: string,
+): Promise<{ id: string; amount: number }> {
+  const org = ctx.organization.id;
+  const [original] = await tx
+    .select()
+    .from(supplierPayment)
+    .where(eq(supplierPayment.id, paymentId));
+  if (!original || original.amount < 0) {
+    throw new DomainError(409, "NOT_REVERSIBLE", "A reversal cannot be reversed.");
+  }
+  const [already] = await tx
+    .select({ id: supplierPayment.id })
+    .from(supplierPayment)
+    .where(eq(supplierPayment.reversesId, paymentId));
+  if (already) {
+    throw new DomainError(409, "ALREADY_REVERSED", "This payment has already been reversed.");
+  }
+  const [row] = await tx
+    .insert(supplierPayment)
+    .values({
+      organizationId: org,
+      branchId: original.branchId,
+      supplierId: original.supplierId,
+      purchaseId: original.purchaseId,
+      amount: -original.amount,
+      method: original.method,
+      paidOn: businessDate(new Date()),
+      reference: original.reference,
+      note: reason,
+      reversesId: original.id,
+      createdBy: ctx.user.id,
+    })
+    .returning({ id: supplierPayment.id });
+  if (!row) throw new Error("Reversal insert failed");
+  await tx.insert(auditEvent).values({
+    organizationId: org,
+    branchId: original.branchId,
+    actorUserId: ctx.user.id,
+    action: "supplier_payment.reversed",
+    entityType: "purchase",
+    entityId: original.purchaseId,
+    data: {
+      paymentId: original.id,
+      reversalId: row.id,
+      referenceNo: p.referenceNo,
+      amount: original.amount,
+      reason,
+    },
+  });
+  return { id: row.id, amount: -original.amount };
+}
+
 /** D43: undo a payment with an opposite row that points at it. Once per payment. */
 export async function reversePayment(
   ctx: StaffContext,
@@ -204,58 +266,19 @@ export async function reversePayment(
     const p = await lockPurchase(tx, ctx, found.purchaseId).catch((err: unknown) => {
       throw err instanceof DomainError && err.status === 404 ? missing() : err;
     });
-    const [original] = await tx
-      .select()
+    const [seen] = await tx
+      .select({ method: supplierPayment.method })
       .from(supplierPayment)
       .where(eq(supplierPayment.id, paymentId));
-    if (!original || original.amount < 0) {
-      throw new DomainError(409, "NOT_REVERSIBLE", "A reversal cannot be reversed.");
+    if (seen?.method === "return_credit") {
+      throw new DomainError(
+        409,
+        "RETURN_CREDIT",
+        "This entry came from a purchase return. Reverse it on the purchase return.",
+      );
     }
-    const [already] = await tx
-      .select({ id: supplierPayment.id })
-      .from(supplierPayment)
-      .where(eq(supplierPayment.reversesId, paymentId));
-    if (already) {
-      throw new DomainError(409, "ALREADY_REVERSED", "This payment has already been reversed.");
-    }
-    const [row] = await tx
-      .insert(supplierPayment)
-      .values({
-        organizationId: org,
-        branchId: original.branchId,
-        supplierId: original.supplierId,
-        purchaseId: original.purchaseId,
-        amount: -original.amount,
-        method: original.method,
-        paidOn: businessDate(new Date()),
-        reference: original.reference,
-        note: reason,
-        reversesId: original.id,
-        createdBy: ctx.user.id,
-      })
-      .returning({ id: supplierPayment.id });
-    if (!row) throw new Error("Reversal insert failed");
-    await tx.insert(auditEvent).values({
-      organizationId: org,
-      branchId: original.branchId,
-      actorUserId: ctx.user.id,
-      action: "supplier_payment.reversed",
-      entityType: "purchase",
-      entityId: original.purchaseId,
-      data: {
-        paymentId: original.id,
-        reversalId: row.id,
-        referenceNo: p.referenceNo,
-        amount: original.amount,
-        reason,
-      },
-    });
-    return {
-      id: row.id,
-      purchaseId: original.purchaseId,
-      amount: -original.amount,
-      due: p.total - (await paidOf(tx, p.id)),
-    };
+    const { id, amount } = await reversePaymentRow(tx, ctx, p, paymentId, reason);
+    return { id, purchaseId: p.id, amount, due: p.total - (await paidOf(tx, p.id)) };
   });
 }
 
@@ -263,7 +286,7 @@ export type PaymentRow = {
   id: string;
   /** Poisha; negative for a reversal. */
   amount: number;
-  method: PaymentMethod;
+  method: LedgerMethod;
   paidOn: string;
   reference: string | null;
   note: string | null;

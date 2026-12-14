@@ -526,7 +526,8 @@ describe("supplier payments (M04.03)", () => {
     await expect(sql`delete from supplier_payment where id = ${p.id}`).rejects.toThrow(
       /append-only/,
     );
-    await expect(sql`truncate supplier_payment`).rejects.toThrow(/append-only/);
+    await expect(sql`truncate supplier_payment`).rejects.toThrow();
+    await expect(sql`truncate supplier_payment cascade`).rejects.toThrow(/append-only/);
     const row = {
       organizationId: orgA,
       branchId: branches.A1!,

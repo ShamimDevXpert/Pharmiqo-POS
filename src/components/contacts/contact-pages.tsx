@@ -14,6 +14,7 @@ import type { StaffContext } from "@/server/auth/context";
 import { requireStaff } from "@/server/auth/page-guard";
 import { customerGroupOptions, getContact, type Contact } from "@/server/domain/contacts";
 import { DomainError } from "@/server/domain/errors";
+import { supplierReturnDue } from "@/server/domain/purchase-returns";
 import { canPaySuppliers, supplierDue } from "@/server/domain/supplier-payments";
 
 const BASE: Record<ContactSide, string> = { supplier: "/suppliers", customer: "/customers" };
@@ -186,6 +187,7 @@ export async function ViewContactPage(props: { side: ContactSide; id: string; sa
     side === "supplier" && ctx.permissions.has("purchases.view")
       ? await supplierDue(ctx, c.id)
       : null;
+  const returnDue = owed ? await supplierReturnDue(ctx, c.id) : null;
   const notice =
     props.saved === "created"
       ? t("contacts.created")
@@ -323,6 +325,19 @@ export async function ViewContactPage(props: { side: ContactSide; id: string; sa
                 </tfoot>
               </table>
             </div>
+          )}
+          {returnDue !== null && returnDue > 0 && (
+            <p className="mt-4 flex flex-wrap justify-between gap-x-6 gap-y-1 border-t border-line pt-3 text-sm">
+              <Link
+                href={`/purchase-returns?supplier=${c.id}&payment=unpaid`}
+                className="text-blue-700 hover:underline"
+              >
+                {t("returns.supplier.due")}
+              </Link>
+              <span data-total="supplier-return-due" className="font-semibold tabular-nums">
+                {formatTaka(returnDue)}
+              </span>
+            </p>
           )}
         </section>
       )}

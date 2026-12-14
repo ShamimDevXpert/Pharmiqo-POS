@@ -101,6 +101,12 @@ const NAV: (NavLink | NavGroup)[] = [
         icon: "purchaseAdd",
         permission: "purchases.manage",
       },
+      {
+        href: "/purchase-returns",
+        labelKey: "nav.listPurchaseReturns",
+        icon: "purchaseReturn",
+        permission: "purchases.view",
+      },
     ],
   },
 ];

@@ -390,6 +390,7 @@ export const stockMovementType = pgEnum("stock_movement_type", [
   "opening",
   "opening_reversal",
   "purchase",
+  "purchase_return",
 ]);
 
 /** One receipt line: a quantity of one product with one lot, expiry and cost (D36). */
@@ -889,6 +890,8 @@ export const paymentMethod = pgEnum("payment_method", [
   "bank",
   "cheque",
   "other",
+  // Not money: the value of a purchase return set against what the purchase owes (D49).
+  "return_credit",
 ]);
 
 /**
@@ -952,6 +955,155 @@ export const supplierPayment = pgTable(
     ),
     check(
       "supplier_payment_reference_present",
+      sql`${t.reference} is null or btrim(${t.reference}) <> ''`,
+    ),
+  ],
+);
+
+/**
+ * Goods of one received purchase sent back to the supplier (D47). Posted at once and never
+ * changed (triggers in migration 0011).
+ */
+export const purchaseReturn = pgTable(
+  "purchase_return",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id").notNull(),
+    supplierId: uuid("supplier_id").notNull(),
+    purchaseId: uuid("purchase_id").notNull(),
+    referenceNo: varchar("reference_no", { length: 30 }).notNull(),
+    /** Calendar date of the return (Asia/Dhaka). */
+    returnDate: date("return_date", { mode: "string" }).notNull(),
+    /** Poisha the supplier owes for the returned goods: the sum of the line amounts. */
+    total: bigint("total", { mode: "number" }).notNull(),
+    note: varchar("note", { length: 500 }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("purchase_return_id_org_uq").on(t.id, t.organizationId),
+    uniqueIndex("purchase_return_org_reference_uq").on(
+      t.organizationId,
+      sql`lower(${t.referenceNo})`,
+    ),
+    index("purchase_return_purchase_idx").on(t.purchaseId),
+    index("purchase_return_list_idx").on(t.organizationId, t.branchId, t.returnDate),
+    foreignKey({
+      name: "purchase_return_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "purchase_return_supplier_fk",
+      columns: [t.supplierId, t.organizationId],
+      foreignColumns: [contact.id, contact.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "purchase_return_purchase_fk",
+      columns: [t.purchaseId, t.organizationId],
+      foreignColumns: [purchase.id, purchase.organizationId],
+    }).onDelete("restrict"),
+    check("purchase_return_total_nonneg", sql`${t.total} >= 0`),
+    check("purchase_return_note_present", sql`${t.note} is null or btrim(${t.note}) <> ''`),
+  ],
+);
+
+export const purchaseReturnLine = pgTable(
+  "purchase_return_line",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    returnId: uuid("return_id").notNull(),
+    lineNo: integer("line_no").notNull(),
+    purchaseLineId: uuid("purchase_line_id")
+      .notNull()
+      .references(() => purchaseLine.id, { onDelete: "restrict" }),
+    productId: uuid("product_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    /** Stock units sent back. */
+    quantity: integer("quantity").notNull(),
+    /** Poisha the supplier owes for them (D48). */
+    amount: bigint("amount", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("purchase_return_line_no_uq").on(t.returnId, t.lineNo),
+    uniqueIndex("purchase_return_line_once_uq").on(t.returnId, t.purchaseLineId),
+    index("purchase_return_line_purchase_line_idx").on(t.purchaseLineId),
+    foreignKey({
+      name: "purchase_return_line_return_fk",
+      columns: [t.returnId, t.organizationId],
+      foreignColumns: [purchaseReturn.id, purchaseReturn.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "purchase_return_line_batch_fk",
+      columns: [t.batchId, t.productId],
+      foreignColumns: [batch.id, batch.productId],
+    }).onDelete("restrict"),
+    check("purchase_return_line_quantity_positive", sql`${t.quantity} > 0`),
+    check("purchase_return_line_amount_nonneg", sql`${t.amount} >= 0`),
+  ],
+);
+
+/**
+ * What settles a purchase return (D49): a refund received from the supplier, or an adjustment
+ * against the parent purchase's due (`method = return_credit`, with the payment row it wrote on
+ * the purchase). Append-only, reversed by a linked opposite row, like `supplier_payment`.
+ */
+export const purchaseReturnSettlement = pgTable(
+  "purchase_return_settlement",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    returnId: uuid("return_id").notNull(),
+    /** Poisha; positive for a refund or adjustment, negative for its reversal. */
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    method: paymentMethod("method").notNull(),
+    paidOn: date("paid_on", { mode: "string" }).notNull(),
+    reference: varchar("reference", { length: 60 }),
+    note: varchar("note", { length: 300 }),
+    reversesId: uuid("reverses_id"),
+    /** The row this adjustment (or its reversal) wrote on the parent purchase. */
+    supplierPaymentId: uuid("supplier_payment_id").references(() => supplierPayment.id, {
+      onDelete: "restrict",
+    }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("purchase_return_settlement_return_idx").on(t.returnId),
+    uniqueIndex("purchase_return_settlement_reverses_uq")
+      .on(t.reversesId)
+      .where(sql`${t.reversesId} is not null`),
+    uniqueIndex("purchase_return_settlement_payment_uq")
+      .on(t.supplierPaymentId)
+      .where(sql`${t.supplierPaymentId} is not null`),
+    foreignKey({
+      name: "purchase_return_settlement_return_fk",
+      columns: [t.returnId, t.organizationId],
+      foreignColumns: [purchaseReturn.id, purchaseReturn.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "purchase_return_settlement_reverses_fk",
+      columns: [t.reversesId],
+      foreignColumns: [t.id],
+    }).onDelete("restrict"),
+    check(
+      "purchase_return_settlement_amount_sign",
+      sql`${t.amount} <> 0 and (${t.reversesId} is null) = (${t.amount} > 0)`,
+    ),
+    check(
+      "purchase_return_settlement_adjustment",
+      sql`(${t.method}::text = 'return_credit') = (${t.supplierPaymentId} is not null)`,
+    ),
+    check(
+      "purchase_return_settlement_reference_present",
       sql`${t.reference} is null or btrim(${t.reference}) <> ''`,
     ),
   ],

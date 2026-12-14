@@ -351,7 +351,7 @@ describe("purchases (M04.02)", () => {
       .where(eq(role.organizationId, orgA));
     const of = (name: string) =>
       rows.filter((r) => r.role === name && r.permission.startsWith("purchases.")).length;
-    expect(of("Manager")).toBe(3);
+    expect(of("Manager")).toBe(4);
     expect(of("Cashier")).toBe(0);
   });
 

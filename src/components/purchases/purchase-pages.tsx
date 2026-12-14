@@ -1,10 +1,11 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Forbidden } from "@/components/forbidden";
 import { PurchaseForm, type PurchaseFormValues } from "@/components/purchases/purchase-form";
 import { PaymentDialog, ReversePaymentButton } from "@/components/purchases/payment-dialog";
 import { ReceiveButton } from "@/components/purchases/receive-button";
+import { ReturnStatusBadge } from "@/components/purchases/return-pages";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { PrintButton } from "@/components/ui/print-button";
 import { payTermText } from "@/lib/contacts";
@@ -17,6 +18,7 @@ import type { StaffContext } from "@/server/auth/context";
 import { canPaySuppliers, purchasePayments } from "@/server/domain/supplier-payments";
 import { requireStaff } from "@/server/auth/page-guard";
 import { DomainError } from "@/server/domain/errors";
+import { canReturnPurchases, returnsOfPurchase } from "@/server/domain/purchase-returns";
 import {
   canManagePurchases,
   canViewPurchases,
@@ -204,7 +206,9 @@ export async function ViewPurchasePage(props: { id: string; saved?: string }) {
   if (!canViewPurchases(ctx)) return <Forbidden />;
   const p = await loadPurchase(ctx, props.id);
   const pay = await purchasePayments(ctx, p.id);
+  const returns = p.status === "received" ? await returnsOfPurchase(ctx, p.id) : [];
   const mayPay = canPaySuppliers(ctx) && p.status === "received";
+  const mayReturn = canReturnPurchases(ctx) && p.status === "received";
   const mayChange = canManagePurchases(ctx) && p.status === "ordered";
   const notices: Record<string, MessageKey> = {
     created: "purchases.created",
@@ -264,6 +268,15 @@ export async function ViewPurchasePage(props: { id: string; saved?: string }) {
         </h1>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <PrintButton />
+          {mayReturn && (
+            <Link
+              href={`/purchase-returns/new?purchase=${p.id}`}
+              className="flex h-10 items-center gap-1.5 rounded-md border border-line bg-white px-4 text-sm font-semibold hover:bg-slate-50"
+            >
+              <Undo2 aria-hidden className="size-4" />
+              {t("returns.return")}
+            </Link>
+          )}
           {mayChange && (
             <Link
               href={`/purchases/${p.id}/edit`}
@@ -506,13 +519,19 @@ export async function ViewPurchasePage(props: { id: string; saved?: string }) {
                       className={`${td} text-right tabular-nums whitespace-nowrap`}
                     >
                       <span data-amount>{formatTaka(r.amount)}</span>
-                      {mayPay && !r.reversesId && !r.reversed && (
+                      {/* A return's adjustment is undone on the return, which owns it. */}
+                      {mayPay && !r.reversesId && !r.reversed && r.method !== "return_credit" && (
                         <span className="mt-1.5 block print:hidden">
                           <ReversePaymentButton
                             id={r.id}
                             amount={r.amount}
                             paidOn={formatDisplayDate(r.paidOn)}
                           />
+                        </span>
+                      )}
+                      {r.method === "return_credit" && !r.reversesId && !r.reversed && (
+                        <span className="mt-1 block text-xs font-normal whitespace-normal text-muted print:hidden">
+                          {t("returns.viaReturn")}
                         </span>
                       )}
                     </td>
@@ -523,6 +542,68 @@ export async function ViewPurchasePage(props: { id: string; saved?: string }) {
           </div>
         )}
       </section>
+      {p.status === "received" && (
+        <section
+          aria-labelledby="purchase-returns"
+          className="rounded-xl border border-line bg-white p-4 shadow-sm sm:p-6 print:hidden"
+        >
+          <h2 id="purchase-returns" className="text-lg font-semibold text-navy">
+            {t("returns.onPurchase")}
+          </h2>
+          {returns.length === 0 ? (
+            <p className="mt-3 text-sm text-muted">{t("returns.onPurchaseNone")}</p>
+          ) : (
+            <table id="purchase-returns-table" className="mt-3 w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-line text-left">
+                  <th scope="col" className={th}>
+                    {t("purchases.col.reference")}
+                  </th>
+                  <th scope="col" className={`${th} hidden sm:table-cell`}>
+                    {t("purchases.col.date")}
+                  </th>
+                  <th scope="col" className={th}>
+                    {t("purchases.col.paymentStatus")}
+                  </th>
+                  <th scope="col" className={`${th} text-right`}>
+                    {t("purchases.col.total")}
+                  </th>
+                  <th scope="col" className={`${th} hidden text-right sm:table-cell`}>
+                    {t("returns.due")}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {returns.map((r) => (
+                  <tr key={r.id} className="border-b border-line/70">
+                    <td className={td}>
+                      <Link
+                        href={`/purchase-returns/${r.id}`}
+                        className="font-medium text-blue-700 hover:underline"
+                      >
+                        {r.referenceNo}
+                      </Link>
+                      <span className="block text-xs text-muted tabular-nums sm:hidden">
+                        {formatDisplayDate(r.returnDate)}
+                      </span>
+                    </td>
+                    <td className={`${td} hidden tabular-nums sm:table-cell`}>
+                      {formatDisplayDate(r.returnDate)}
+                    </td>
+                    <td className={td}>
+                      <ReturnStatusBadge status={r.paymentStatus} />
+                    </td>
+                    <td className={`${td} text-right tabular-nums`}>{formatTaka(r.total)}</td>
+                    <td className={`${td} hidden text-right tabular-nums sm:table-cell`}>
+                      {formatTaka(r.due)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
       <p className="hidden text-center text-xs print:block">{t("app.attribution")}</p>
     </div>
   );
