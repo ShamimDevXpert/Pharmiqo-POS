@@ -119,7 +119,7 @@ test.describe("products (M03.03)", () => {
 
     await expect(page.getByRole("status")).toHaveText("Product added.");
     await expect(page.getByRole("heading", { name: `${name} 500 mg`, level: 1 })).toBeVisible();
-    const details = page.locator("dl");
+    const details = page.locator("dl").first();
     await expect(details).toContainText(`Strip ${tag} of 14 Tab`);
     await expect(details).toContainText("৳16.80"); // 14 × ৳1.20
     await expect(details).toContainText("৳1.20 / Tab");
@@ -173,8 +173,8 @@ test.describe("products (M03.03)", () => {
     await page.getByLabel(/^Selling price/).fill("1.50");
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("status")).toHaveText("Product saved.");
-    await expect(page.locator("dl")).toContainText("৳1.50 / Tab");
-    await expect(page.locator("dl")).toContainText(sku);
+    await expect(page.locator("dl").first()).toContainText("৳1.50 / Tab");
+    await expect(page.locator("dl").first()).toContainText(sku);
 
     // Deactivate, then delete from the list.
     await page.goto(`/products?q=${encodeURIComponent(barcode)}`);

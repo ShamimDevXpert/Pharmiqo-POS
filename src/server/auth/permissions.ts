@@ -23,6 +23,8 @@ export const PERMISSIONS = {
     group: "Products",
     label: "Manage products, units, categories and brands; see purchase prices",
   },
+  "stock.view": { group: "Stock", label: "View stock quantities, lots and expiry dates" },
+  "stock.opening": { group: "Stock", label: "Add and reverse opening stock" },
   // Reserved for screens that are not built yet (M09 settings, M08 reports). Not offered in the
   // role editor until their screen exists, so no role appears to grant a feature that is missing.
   "branches.manage": { group: "Settings", label: "Manage business locations", ready: false },
@@ -59,6 +61,8 @@ export const SYSTEM_ROLES = {
       "customer_groups.manage",
       "products.view",
       "catalog.manage",
+      "stock.view",
+      "stock.opening",
     ] satisfies Permission[],
   },
   Cashier: {

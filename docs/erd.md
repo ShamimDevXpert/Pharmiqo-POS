@@ -26,10 +26,12 @@ erDiagram
   product ||--o{ product_pack : "pack sizes"
   unit ||--o{ product_pack : "pack unit"
   product ||--o{ product_barcode : "extra codes"
-  purchase ||--o{ purchase_line : has
-  purchase_line ||--|| lot : creates
-  lot ||--o{ stock_movement : moves
+  product ||--o{ batch : "received as"
+  batch ||--o{ stock_movement : "ledger"
+  batch ||--o{ stock_balance : "on hand per branch"
   branch ||--o{ stock_balance : holds
+  purchase ||--o{ purchase_line : has
+  purchase_line ||--|| batch : creates
   register ||--o{ shift : opens
   shift ||--o{ sale : records
   sale ||--o{ sale_line : has
@@ -42,7 +44,7 @@ erDiagram
   expense }o--|| expense_category : in
 ```
 
-Invariants: money = bigint poisha; quantity = bigint base units; `stock_movement` is the
+Invariants: money = bigint poisha; quantity = integer stock units (D35); `stock_movement` is the
 authoritative ledger (append-only), `stock_balance` is a cache reconciled against it;
 `sale` has unique `(organization_id, idempotency_key)` and unique `(branch_id, invoice_no)`;
 posted documents are immutable; reversals are linked compensating rows.

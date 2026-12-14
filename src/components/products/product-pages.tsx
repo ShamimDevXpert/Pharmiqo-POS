@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Forbidden } from "@/components/forbidden";
 import { ProductForm, type ProductFormValues } from "@/components/products/product-form";
+import { ProductStockSection } from "@/components/stock/product-stock";
 import { BARCODE_TYPE_LABELS } from "@/lib/barcode";
 import { addedOn } from "@/lib/contacts";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -18,6 +19,7 @@ import {
   productFormOptions,
   type Product,
 } from "@/server/domain/products";
+import { canViewStock, productStock } from "@/server/domain/stock";
 
 async function loadProduct(ctx: StaffContext, id: string): Promise<Product> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
@@ -173,12 +175,16 @@ export async function ViewProductPage(props: { id: string; saved?: string }) {
     ],
     ["products.col.added", addedOn(p.createdAt)],
   ];
-  const notice =
-    props.saved === "created"
-      ? t("products.created")
-      : props.saved === "updated"
-        ? t("products.saved")
-        : null;
+  const stock = canViewStock(ctx) ? await productStock(ctx, p.id) : null;
+  const mayOpen = ctx.permissions.has("stock.opening") && p.isActive;
+  const notices: Record<string, MessageKey> = {
+    created: "products.created",
+    updated: "products.saved",
+    opening: "stock.opening.saved",
+    reversed: "stock.reversed",
+  };
+  const noticeKey = props.saved ? notices[props.saved] : undefined;
+  const notice = noticeKey ? t(noticeKey) : null;
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4">
       <Back />
@@ -214,6 +220,13 @@ export async function ViewProductPage(props: { id: string; saved?: string }) {
           ))}
         </dl>
       </section>
+      {stock && (
+        <ProductStockSection
+          stock={stock}
+          productName={productLabel(p)}
+          openingHref={mayOpen ? `/products/${p.id}/opening-stock` : null}
+        />
+      )}
     </div>
   );
 }

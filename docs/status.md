@@ -22,7 +22,8 @@ Kickoff 14-12-2026 (Asia/Dhaka). Baseline commit `ace8f6d` (README only). Branch
 | M03.04 Product filters and Update Price  | PASS (not pushed yet: GitHub 403)                    | docs/qa/M03.04.md   | this commit | 14-12-2026 |
 | M03.05 Print Labels and product search   | PASS (not pushed yet: GitHub 403)                    | docs/qa/M03.05.md   | this commit | 14-12-2026 |
 | M03.GATE                                 | PASS locally; push and CI pending (GitHub 403)       | docs/qa/M03.GATE.md | this commit | 14-12-2026 |
-| M04.01 (purchases and inventory: plan)   | PLANNED (next)                                       | —                   | —           | —          |
+| M04.01 Stock ledger and opening stock    | PASS (not pushed yet: GitHub 403)                    | docs/qa/M04.01.md   | this commit | 14-12-2026 |
+| M04.02 Purchases                         | PLANNED (next)                                       | —                   | —           | —          |
 
 Tracker note (14-12-2026): this file was not updated between M01.01 and M01.GATE; each slice's own QA doc
 was kept, and the table above was back-filled from those docs and the commit log. It is now updated per step.

@@ -115,3 +115,13 @@ Reading needs `products.view` or `catalog.manage`; writing needs `catalog.manage
 `GET /api/v1/products/search?q=&limit=` (`products.view` or `catalog.manage`; `q` 1–100 characters, `limit` 1–20, default 10) → `{items: [{id, name, genericName, strength, sku, barcodeType, unitShortName, sellingPrice, exact}]}`. Active products of the caller's organization only; every word of `q` must appear in the name, generic name, strength, SKU or a barcode. A product whose SKU or barcode equals `q` (any case) comes first with `exact: true`. The purchase price is never returned. Errors: `422 VALIDATION`.
 
 Print Labels has no write API: `/products/labels` builds a request in the URL (`items=<id>:<n>,…`, `layout`, `show`, `start`) and `/products/labels/preview` renders it. Limits: 500 labels per product, 1000 labels and 50 products per print.
+
+## Stock (M04.01)
+
+Quantities are whole stock units. Every posting endpoint needs an `Idempotency-Key` header (16–64 letters, digits, `-` or `_`): the first request answers `201`, a retry with the same key and body answers `200` with the same result and posts nothing, the same key with another body answers `409 IDEMPOTENCY_KEY_REUSED`.
+
+- `GET /api/v1/products/{id}/stock` (`stock.view`) → `{productId, unitShortName, costVisible, total, branches: [{id, name, quantity}], batches: [{id, branchId, branchName, lotNumber, expiryDate, expiry, quantity, unitCost, source, receivedOn, reversible}]}`. Only the branches the caller works in; batches with stock, first to expire first; `expiry` is `none`, `expired`, `soon` (within 90 days) or `ok`; `unitCost` is null without `catalog.manage`.
+- `POST /api/v1/products/{id}/opening-stock` (`stock.opening`) `{branchId, lines: [{quantity, unitCost, lotNumber?, expiryDate}]}` with 1–20 lines; `expiryDate` is `YYYY-MM-DD` or `null` for goods that do not expire (leaving it out is an error) → `{productId, branchId, batches: [{id, quantity}]}`. Errors: `422 VALIDATION` (`lines.1.quantity`, `branchId`), `404`, `409 PRODUCT_INACTIVE`.
+- `POST /api/v1/stock/batches/{id}/reverse` (`stock.opening`) → `204`. Only opening stock that nothing else has touched; otherwise `409 STOCK_ALREADY_USED`.
+- `GET /api/v1/products` items carry `stock`: quantity at the caller's selected branch, or `null` without `stock.view`.
+- `PATCH /api/v1/products/{id}` answers `409 PRODUCT_HAS_STOCK` when the stock unit would change after stock has moved.

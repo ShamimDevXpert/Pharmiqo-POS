@@ -34,6 +34,7 @@ import {
   unit,
 } from "@/server/db/schema";
 import { DomainError } from "@/server/domain/errors";
+import { canViewStock, hasStockHistory, stockAtBranch } from "@/server/domain/stock";
 
 export type ProductPack = {
   unitId: string;
@@ -67,6 +68,8 @@ export type Product = {
   rackLocation: string | null;
   description: string | null;
   isActive: boolean;
+  /** Stock units on hand at the caller's selected branch; null when not shown (list only). */
+  stock: number | null;
   packs: ProductPack[];
   barcodes: string[];
   createdAt: string;
@@ -135,6 +138,7 @@ function toProduct(
     rackLocation: r.p.rackLocation,
     description: r.p.description,
     isActive: r.p.isActive,
+    stock: null,
     packs,
     barcodes,
     createdAt: r.p.createdAt.toISOString(),
@@ -238,11 +242,15 @@ export async function listProducts(
     .select({ n: count() })
     .from(product)
     .where(and(...where));
-  const kids = await childrenOf(rows.map((r) => r.p.id));
+  const ids = rows.map((r) => r.p.id);
+  const kids = await childrenOf(ids);
+  const at = canViewStock(ctx) ? ctx.currentBranch : null;
+  const stock = at ? await stockAtBranch(ctx, at.id, ids) : null;
   return {
-    items: rows.map((r) =>
-      toProduct(ctx, r, kids.packs.get(r.p.id) ?? [], kids.barcodes.get(r.p.id) ?? []),
-    ),
+    items: rows.map((r) => ({
+      ...toProduct(ctx, r, kids.packs.get(r.p.id) ?? [], kids.barcodes.get(r.p.id) ?? []),
+      stock: stock ? (stock.get(r.p.id) ?? 0) : null,
+    })),
     total: total?.n ?? 0,
     page: q.page,
     pageSize: q.pageSize,
@@ -547,6 +555,15 @@ export async function updateProduct(
           409,
           "STALE",
           "Someone else changed this product. Reload and try again.",
+        );
+      }
+      // Quantities are counted in the stock unit, so it is frozen once any stock has moved.
+      if (current.unitId !== next.unitId && (await hasStockHistory(tx, id))) {
+        throw new DomainError(
+          409,
+          "PRODUCT_HAS_STOCK",
+          "This product already has stock, so its stock unit cannot change.",
+          [{ path: "unitId", message: "The stock unit cannot change once the product has stock" }],
         );
       }
       const packsChanged = packKey(current.packs) !== packKey(input.packs);

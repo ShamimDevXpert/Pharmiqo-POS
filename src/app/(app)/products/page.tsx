@@ -33,6 +33,7 @@ type Col = {
   sort: ProductListQuery["sort"] | null;
   money?: boolean;
   costOnly?: boolean;
+  stockOnly?: boolean;
 };
 const ALL_COLUMNS: Col[] = [
   { key: "name", labelKey: "products.col.name", sort: "name" },
@@ -48,11 +49,12 @@ const ALL_COLUMNS: Col[] = [
     costOnly: true,
   },
   { key: "sellingPrice", labelKey: "products.col.sellingPrice", sort: "sellingPrice", money: true },
+  { key: "stock", labelKey: "products.col.stock", sort: null, money: true, stockOnly: true },
   { key: "status", labelKey: "products.col.status", sort: null },
   { key: "added", labelKey: "products.col.added", sort: "added" },
 ];
 
-/** V01 0:24 product list. Stock columns and the Stock Report tab arrive with the stock ledger (M04). */
+/** V01 0:24 product list, with current stock at the selected branch. The Stock Report tab is M04.05. */
 export default async function ProductsPage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
@@ -66,7 +68,11 @@ export default async function ProductsPage(props: {
   const parsed = ProductListQuery.safeParse(flat);
   const q = parsed.success ? parsed.data : ProductListQuery.parse({});
   const [data, options] = await Promise.all([listProducts(ctx, q), productFormOptions(ctx)]);
-  const COLUMNS = ALL_COLUMNS.filter((c) => canManage || !c.costOnly);
+  // Stock is shown for the branch selected in the header.
+  const showStock = ctx.permissions.has("stock.view") && ctx.currentBranch !== null;
+  const COLUMNS = ALL_COLUMNS.filter(
+    (c) => (canManage || !c.costOnly) && (showStock || !c.stockOnly),
+  );
   const notice = flat.deleted ? t("products.deleted") : null;
 
   const defaults = ProductListQuery.parse({}) as Record<string, unknown>;
@@ -244,6 +250,20 @@ export default async function ProductsPage(props: {
                   ),
                   purchasePrice: p.purchasePrice === null ? "" : formatTaka(p.purchasePrice),
                   sellingPrice: formatTaka(p.sellingPrice),
+                  stock:
+                    p.stock === null ? (
+                      ""
+                    ) : (
+                      <span
+                        className={
+                          p.alertQuantity !== null && p.stock <= p.alertQuantity
+                            ? "font-semibold text-danger"
+                            : undefined
+                        }
+                      >
+                        {p.stock} {p.unitShortName}
+                      </span>
+                    ),
                   status: (
                     <span
                       className={`rounded px-1.5 py-0.5 text-xs font-semibold ${p.isActive ? "bg-emerald-50 text-emerald-800" : "bg-slate-200 text-slate-700"}`}

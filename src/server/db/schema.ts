@@ -12,6 +12,7 @@ import {
   bigserial,
   boolean,
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -380,6 +381,144 @@ export const contact = pgTable(
 
 /* ------------------------------------------------------------------ */
 /* Catalog (M03)                                                         */
+/* ------------------------------------------------------------------ */
+/* Stock (M04): batches, append-only ledger, balances                   */
+/* ------------------------------------------------------------------ */
+
+/** Grows with each module: purchases, sales, transfers and adjustments add their own types. */
+export const stockMovementType = pgEnum("stock_movement_type", ["opening", "opening_reversal"]);
+
+/** One receipt line: a quantity of one product with one lot, expiry and cost (D36). */
+export const batch = pgTable(
+  "batch",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    productId: uuid("product_id").notNull(),
+    lotNumber: varchar("lot_number", { length: 40 }),
+    /** Null = the goods do not expire (explicitly chosen at receipt). */
+    expiryDate: date("expiry_date", { mode: "string" }),
+    /** Cost per stock unit, poisha; 0 = free goods. */
+    unitCost: bigint("unit_cost", { mode: "number" }).notNull(),
+    /** How the batch entered the business. */
+    source: stockMovementType("source").notNull(),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("batch_id_org_uq").on(t.id, t.organizationId),
+    uniqueIndex("batch_id_product_uq").on(t.id, t.productId),
+    index("batch_product_expiry_idx").on(t.productId, t.expiryDate),
+    foreignKey({
+      name: "batch_product_fk",
+      columns: [t.productId, t.organizationId],
+      foreignColumns: [product.id, product.organizationId],
+    }).onDelete("restrict"),
+    check("batch_unit_cost_nonneg", sql`${t.unitCost} >= 0`),
+    check("batch_lot_present", sql`${t.lotNumber} is null or btrim(${t.lotNumber}) <> ''`),
+  ],
+);
+
+/** Append-only stock ledger (UPDATE/DELETE blocked by trigger in migration 0008). */
+export const stockMovement = pgTable(
+  "stock_movement",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id").notNull(),
+    productId: uuid("product_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    type: stockMovementType("type").notNull(),
+    /** Signed, in stock units: positive in, negative out. */
+    quantity: integer("quantity").notNull(),
+    /** Cost per stock unit at the time, poisha. */
+    unitCost: bigint("unit_cost", { mode: "number" }).notNull(),
+    /** Calendar date of the business day (Asia/Dhaka). */
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    note: varchar("note", { length: 300 }),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("stock_movement_batch_idx").on(t.batchId, t.branchId),
+    index("stock_movement_product_idx").on(t.organizationId, t.productId, t.createdAt),
+    foreignKey({
+      name: "stock_movement_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "stock_movement_batch_fk",
+      columns: [t.batchId, t.productId],
+      foreignColumns: [batch.id, batch.productId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "stock_movement_batch_org_fk",
+      columns: [t.batchId, t.organizationId],
+      foreignColumns: [batch.id, batch.organizationId],
+    }).onDelete("restrict"),
+    check("stock_movement_quantity_nonzero", sql`${t.quantity} <> 0`),
+    check("stock_movement_unit_cost_nonneg", sql`${t.unitCost} >= 0`),
+  ],
+);
+
+/** Quantity on hand per branch and batch; always the sum of that pair's movements. */
+export const stockBalance = pgTable(
+  "stock_balance",
+  {
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    productId: uuid("product_id").notNull(),
+    quantity: integer("quantity").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ name: "stock_balance_pk", columns: [t.branchId, t.batchId] }),
+    index("stock_balance_product_idx").on(t.organizationId, t.productId, t.branchId),
+    foreignKey({
+      name: "stock_balance_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "stock_balance_batch_fk",
+      columns: [t.batchId, t.productId],
+      foreignColumns: [batch.id, batch.productId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "stock_balance_batch_org_fk",
+      columns: [t.batchId, t.organizationId],
+      foreignColumns: [batch.id, batch.organizationId],
+    }).onDelete("restrict"),
+    check("stock_balance_nonneg", sql`${t.quantity} >= 0`),
+  ],
+);
+
+/** A posted request, so that a retry returns the first answer instead of posting twice. */
+export const idempotencyKey = pgTable(
+  "idempotency_key",
+  {
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    /** What was posted, e.g. "opening-stock". */
+    scope: text("scope").notNull(),
+    key: text("key").notNull(),
+    /** SHA-256 of the request, to refuse the same key with different content. */
+    requestHash: text("request_hash").notNull(),
+    response: jsonb("response").$type<unknown>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ name: "idempotency_key_pk", columns: [t.organizationId, t.scope, t.key] })],
+);
+
 /* ------------------------------------------------------------------ */
 
 /** D01 §4.1 units. A unit may be defined as N × a plain base unit (e.g. Box = 10 × Strip). */
