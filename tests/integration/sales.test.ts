@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { POST as postContact } from "@/app/api/v1/contacts/route";
 import { POST as postOpening } from "@/app/api/v1/products/[id]/opening-stock/route";
@@ -12,7 +13,7 @@ import { businessDate } from "@/lib/dates";
 import { loadStaffContext } from "@/server/auth/context";
 import { SYSTEM_ROLES } from "@/server/auth/permissions";
 import { createStaff } from "@/server/auth/staff";
-import { branch, role, rolePermission } from "@/server/db/schema";
+import { branch, organization, role, rolePermission } from "@/server/db/schema";
 import { ensureOrganization } from "@/server/domain/organization";
 import { registerSales, type SaleView } from "@/server/domain/sales";
 import { authPost, cookieFrom, freshIp } from "../support/auth-http";
@@ -475,6 +476,28 @@ describe("posting a sale (M05.02)", () => {
       ["B", day(90), 5],
     ]);
     expect(v.payments.map((p) => [p.method, p.amount])).toEqual([["cash", 22500]]);
+
+    // The receipt's header (D73) comes from the business and the branch as they are now.
+    expect(v).toMatchObject({
+      organizationName: "A",
+      organizationNameBn: null,
+      branchNameBn: null,
+      branchAddress: null,
+      branchPhone: null,
+    });
+    await db.update(organization).set({ nameBn: "এ ফার্মেসি" }).where(eq(organization.name, "A"));
+    await db
+      .update(branch)
+      .set({ nameBn: "প্রধান", address: "House 9, Dhaka", phone: "01711000000" })
+      .where(eq(branch.id, branches.A1!));
+    expect(await viewed("senior_a", r.id)).toMatchObject({
+      organizationName: "A",
+      organizationNameBn: "এ ফার্মেসি",
+      branchName: "Main",
+      branchNameBn: "প্রধান",
+      branchAddress: "House 9, Dhaka",
+      branchPhone: "01711000000",
+    });
   });
 
   it("the same request again returns the first answer; the key cannot be used for another", async () => {

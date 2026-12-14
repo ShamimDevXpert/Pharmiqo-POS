@@ -315,7 +315,7 @@ export function AppShell(props: {
         <main id="main" className="flex-1 bg-workspace px-3 py-5 sm:px-6 print:bg-white print:p-0">
           {props.children}
         </main>
-        <footer className="bg-workspace px-6 pb-4 text-xs text-muted">
+        <footer className="app-footer bg-workspace px-6 pb-4 text-xs text-muted">
           {props.organizationName} · {t("app.attribution")}
         </footer>
       </div>

@@ -519,6 +519,12 @@ export type SaleView = {
   soldAt: string;
   branchId: string;
   branchName: string;
+  /** For the receipt (D73): the business and the location as they are now. */
+  branchNameBn: string | null;
+  branchAddress: string | null;
+  branchPhone: string | null;
+  organizationName: string;
+  organizationNameBn: string | null;
   registerId: string;
   customerId: string;
   customerName: string;
@@ -586,6 +592,9 @@ export async function getSale(ctx: StaffContext, id: string): Promise<SaleView> 
       soldAt: sale.soldAt,
       branchId: sale.branchId,
       branchName: branch.name,
+      branchNameBn: branch.nameBn,
+      branchAddress: branch.address,
+      branchPhone: branch.phone,
       registerId: sale.registerId,
       customerId: sale.customerId,
       customerName,
@@ -648,6 +657,8 @@ export async function getSale(ctx: StaffContext, id: string): Promise<SaleView> 
   void _soldBy;
   return {
     ...rest,
+    organizationName: ctx.organization.name,
+    organizationNameBn: ctx.organization.nameBn,
     soldAt: soldAt.toISOString(),
     gross,
     lineDiscounts: gross - s.subtotal,

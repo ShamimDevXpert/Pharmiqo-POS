@@ -317,6 +317,7 @@ test.describe("the POS screen (M05.03)", () => {
     ).toBeVisible();
     expect(posted).toBe(1);
     await expect(done(page, "total")).toHaveText("৳225.00");
+    await expect(done(page, "received")).toHaveText("৳300.00");
     await expect(done(page, "paid")).toHaveText("৳225.00");
     await expect(done(page, "change")).toHaveText("৳75.00");
     await expect(page.locator("#pos-done")).not.toContainText("Due");

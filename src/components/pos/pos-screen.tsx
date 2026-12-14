@@ -1,6 +1,6 @@
 "use client";
 
-import { Minus, Plus, ScanBarcode, Trash2, UserRound, X } from "lucide-react";
+import { Minus, Plus, Printer, ScanBarcode, Trash2, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import {
   useCallback,
@@ -88,6 +88,34 @@ const SOON_DAYS = 90;
 
 const newKey = () => crypto.randomUUID();
 const storageKey = (registerId: string) => `pharmiqo.pos.${registerId}`;
+const lastKey = (registerId: string) => `pharmiqo.pos.${registerId}.last`;
+type LastSale = { id: string; invoiceNo: string };
+
+function readLast(registerId: string): LastSale | null {
+  try {
+    const v = JSON.parse(window.sessionStorage.getItem(lastKey(registerId)) ?? "null") as LastSale;
+    return v && typeof v.id === "string" && typeof v.invoiceNo === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * D75: prints the stored receipt from a hidden frame, so the POS stays where it is. The frame's
+ * page opens the print dialog itself once it has loaded; the frame goes with the next print.
+ */
+function printReceipt(id: string, paper: "80mm" | "a4") {
+  document.getElementById("pos-print-frame")?.remove();
+  const frame = document.createElement("iframe");
+  frame.id = "pos-print-frame";
+  frame.title = "Receipt";
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  frame.style.cssText =
+    "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+  frame.src = `/sales/${id}/receipt?paper=${paper}&autoprint=1`;
+  document.body.appendChild(frame);
+}
 
 function readStored(registerId: string): Stored | null {
   try {
@@ -122,6 +150,8 @@ function daysUntil(date: string, today: string) {
 function Counter(props: PosProps) {
   const uid = useId();
   const [stored] = useState(() => readStored(props.register.id));
+  const [last, setLast] = useState<LastSale | null>(() => readLast(props.register.id));
+  const [printing, setPrinting] = useState<string | null>(null);
   const [cart, setCart] = useState<Cart>(() => stored?.cart ?? emptyCart(props.walkIn));
   const [pending, setPending] = useState<Pending | null>(() => stored?.pending ?? null);
   const [phase, setPhase] = useState<Phase>(() =>
@@ -148,6 +178,7 @@ function Counter(props: PosProps) {
   const statusRef = useRef<HTMLDialogElement>(null);
   const customerRef = useRef<HTMLInputElement>(null);
   const newSaleRef = useRef<HTMLButtonElement>(null);
+  const printRef = useRef<HTMLButtonElement>(null);
   /** Scans are handled one after another, in the order they were made. */
   const queue = useRef<Promise<void>>(Promise.resolve());
   const cartRef = useRef(cart);
@@ -387,6 +418,13 @@ function Counter(props: PosProps) {
         });
         if (res.ok) {
           const result = (await res.json()) as SaleResult;
+          const sold = { id: result.id, invoiceNo: result.invoiceNo };
+          try {
+            window.sessionStorage.setItem(lastKey(props.register.id), JSON.stringify(sold));
+          } catch {
+            // Without storage only the reprint after a reload is lost.
+          }
+          setLast(sold);
           setPending(null);
           setPayment(null);
           setCart(emptyCart(props.walkIn));
@@ -440,7 +478,7 @@ function Counter(props: PosProps) {
         setPhase({ kind: "unknown" });
       }
     },
-    [props.walkIn, reloadPanel, currentProducts],
+    [props.walkIn, props.register.id, reloadPanel, currentProducts],
   );
 
   function finalize(rows: PaymentRow[], note: string) {
@@ -484,13 +522,17 @@ function Counter(props: PosProps) {
     if (customerOpen) customerRef.current?.focus();
   }, [customerOpen]);
   useEffect(() => {
-    if (phase.kind === "done") newSaleRef.current?.focus();
+    if (phase.kind === "done") printRef.current?.focus();
   }, [phase.kind]);
 
   if (phase.kind === "done") {
     const r = phase.result;
     const rows: [string, string, number][] = [
       ["total", t("pos.done.total"), r.total],
+      // What the customer handed over (payments are kept net of change), so the change adds up.
+      ...(r.change > 0
+        ? ([["received", t("pos.done.received"), r.paid + r.change]] as [string, string, number][])
+        : []),
       ["paid", t("pos.done.paid"), r.paid],
       ["change", t("pos.done.change"), r.change],
       ...(r.due > 0 ? ([["due", t("pos.done.due"), r.due]] as [string, string, number][]) : []),
@@ -517,6 +559,28 @@ function Counter(props: PosProps) {
           ))}
         </dl>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <button
+            ref={printRef}
+            type="button"
+            onClick={() => {
+              printReceipt(r.id, "80mm");
+              setPrinting(r.invoiceNo);
+            }}
+            className="inline-flex h-10 items-center gap-1.5 rounded-md bg-navy px-4 text-sm font-semibold text-white hover:bg-slate-800"
+          >
+            <Printer aria-hidden className="size-4" />
+            {t("sales.receipt.print")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              printReceipt(r.id, "a4");
+              setPrinting(r.invoiceNo);
+            }}
+            className="h-10 rounded-md border border-line px-4 text-sm font-semibold text-blue-700 hover:bg-slate-50"
+          >
+            {t("sales.receipt.printA4")}
+          </button>
           <Link
             href={`/sales/${r.id}`}
             className="h-10 rounded-md border border-line px-4 text-sm leading-10 font-semibold text-blue-700"
@@ -528,6 +592,7 @@ function Counter(props: PosProps) {
             type="button"
             onClick={() => {
               setMessage(null);
+              setPrinting(null);
               setPhase({ kind: "idle" });
               void reloadPanel();
             }}
@@ -536,6 +601,11 @@ function Counter(props: PosProps) {
             {t("pos.done.new")}
           </button>
         </div>
+        {printing && (
+          <p role="status" className="mt-3 text-right text-sm text-muted">
+            {t("pos.printing", { invoice: printing })}
+          </p>
+        )}
       </section>
     );
   }
@@ -559,12 +629,34 @@ function Counter(props: PosProps) {
             {t("pos.sellingAt", { branch: props.register.branchName })}
           </p>
         </div>
-        <Link
-          href="/registers/current"
-          className="text-sm font-semibold text-blue-700 hover:underline"
-        >
-          {t("pos.register")}
-        </Link>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {last && (
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted">{t("pos.last", { invoice: last.invoiceNo })}</span>
+              <button
+                type="button"
+                id="pos-print-last"
+                onClick={() => {
+                  printReceipt(last.id, "80mm");
+                  setMessage({
+                    tone: "info",
+                    text: t("pos.printing", { invoice: last.invoiceNo }),
+                  });
+                }}
+                className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+              >
+                <Printer aria-hidden className="size-4" />
+                {t("pos.last.print")}
+              </button>
+            </p>
+          )}
+          <Link
+            href="/registers/current"
+            className="text-sm font-semibold text-blue-700 hover:underline"
+          >
+            {t("pos.register")}
+          </Link>
+        </div>
       </div>
       {props.otherBranch && (
         <p

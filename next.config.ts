@@ -20,7 +20,18 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The POS prints a receipt from a hidden frame of its own page (D75): only receipts may be
+      // framed, and only by this site. A later rule with the same key overrides the first.
+      {
+        source: "/sales/:id/receipt",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+        ],
+      },
+    ];
   },
 };
 

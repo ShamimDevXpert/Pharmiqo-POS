@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { Forbidden } from "@/components/forbidden";
+import { Receipt, type Paper } from "@/components/sales/receipt";
+import { ReceiptAutoPrint } from "@/components/sales/receipt-print";
 import { PrintButton } from "@/components/ui/print-button";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/dates";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -50,6 +52,91 @@ function Lots({ line }: { line: SaleView["lines"][number] }) {
   );
 }
 
+function SaleNotFound() {
+  return (
+    <section className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center">
+      <h1 className="text-lg font-semibold text-navy">{t("sales.notFound")}</h1>
+    </section>
+  );
+}
+
+const toolLink =
+  "flex h-9 items-center rounded-md border border-line bg-white px-3 text-sm font-semibold text-blue-700 hover:bg-slate-50";
+
+/**
+ * The receipt of a sale (D73), on 80 mm or A4. Reading it again changes nothing, so a reprint
+ * can never make a second sale. With `autoprint` the print dialog opens once it has loaded (D75).
+ */
+export async function SaleReceiptPage(props: { id: string; paper: Paper; autoprint: boolean }) {
+  const ctx = await requireStaff();
+  if (!canSeeSales(ctx)) return <Forbidden />;
+  let s: SaleView;
+  try {
+    s = await getSale(ctx, idOr404(props.id, t("sales.notFound")));
+  } catch (err) {
+    if (err instanceof DomainError && err.status === 404) return <SaleNotFound />;
+    throw err;
+  }
+  const thermal = props.paper === "80mm";
+  const paperLink = (paper: Paper) => `/sales/${s.id}/receipt?paper=${paper}`;
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+      {/* In print only the receipt remains, on the paper it was laid out for. */}
+      <style>{`
+        @page { ${thermal ? "margin: 0;" : "size: A4; margin: 12mm;"} }
+        @media print {
+          html, body { background: #fff !important; }
+          footer.app-footer { display: none !important; }
+          .receipt-sheet { padding: 0 !important; background: #fff !important; border: 0 !important; box-shadow: none !important; overflow: visible !important; }
+        }
+      `}</style>
+      <div className="flex flex-col gap-3 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold text-navy">
+            {t("sales.receipt.title", { invoice: s.invoiceNo })}
+          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={`/sales/${s.id}`} className={toolLink}>
+              {t("sales.receipt.back")}
+            </Link>
+            <PrintButton />
+          </div>
+        </div>
+        <nav aria-label={t("sales.receipt.paper")} className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold">{t("sales.receipt.paper")}</span>
+          {(["80mm", "a4"] as const).map((paper) => (
+            <Link
+              key={paper}
+              href={paperLink(paper)}
+              aria-current={paper === props.paper ? "page" : undefined}
+              className={`h-9 rounded-md border px-3 text-sm leading-9 font-semibold ${
+                paper === props.paper
+                  ? "border-navy bg-navy text-white"
+                  : "border-line bg-white text-blue-700 hover:bg-slate-50"
+              }`}
+            >
+              {paper === "80mm" ? t("sales.receipt.paper80") : t("sales.receipt.paperA4")}
+            </Link>
+          ))}
+        </nav>
+        <p className="text-sm text-muted">{t("sales.receipt.hint")}</p>
+      </div>
+      <div className="receipt-sheet flex justify-center overflow-x-auto rounded-xl border border-line bg-slate-100 p-4 print:block">
+        <div
+          className={
+            thermal
+              ? "shadow-md print:shadow-none"
+              : "w-full max-w-[186mm] shadow-md print:shadow-none"
+          }
+        >
+          <Receipt sale={s} paper={props.paper} />
+        </div>
+      </div>
+      {props.autoprint && <ReceiptAutoPrint />}
+    </div>
+  );
+}
+
 /** A posted sale, read-only: what was sold from which lots, the discounts and the payments. */
 export async function ViewSalePage(props: { id: string }) {
   const ctx = await requireStaff();
@@ -59,11 +146,7 @@ export async function ViewSalePage(props: { id: string }) {
     s = await getSale(ctx, idOr404(props.id, t("sales.notFound")));
   } catch (err) {
     if (err instanceof DomainError && err.status === 404) {
-      return (
-        <section className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center">
-          <h1 className="text-lg font-semibold text-navy">{t("sales.notFound")}</h1>
-        </section>
-      );
+      return <SaleNotFound />;
     }
     throw err;
   }
@@ -125,6 +208,12 @@ export async function ViewSalePage(props: { id: string }) {
             className="text-sm font-semibold text-blue-700 hover:underline"
           >
             {t("sales.registerLink")}
+          </Link>
+          <Link href={`/sales/${s.id}/receipt?paper=80mm`} className={toolLink}>
+            {t("sales.receipt.print")}
+          </Link>
+          <Link href={`/sales/${s.id}/receipt?paper=a4`} className={toolLink}>
+            {t("sales.receipt.printA4")}
           </Link>
           <PrintButton />
         </div>
@@ -190,6 +279,14 @@ export async function ViewSalePage(props: { id: string }) {
                   </td>
                   <td className={`${td} text-right tabular-nums`}>
                     {formatTaka(l.unitPrice)}
+                    {l.packQuantity > 1 && (
+                      <span className="block text-xs text-muted">
+                        {t("sales.line.packPrice", {
+                          price: formatTaka(l.unitPrice * l.packQuantity),
+                          unit: l.unitName,
+                        })}
+                      </span>
+                    )}
                     {l.unitPrice !== l.listPrice && (
                       <span className="block text-xs text-muted">
                         {t("sales.line.listPrice", { price: formatTaka(l.listPrice) })}
