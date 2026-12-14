@@ -61,7 +61,7 @@ export function BranchSwitcher({
           value={currentBranchId ?? ""}
           disabled={pending}
           onChange={(e) => onChange(e.target.value)}
-          className="h-8 max-w-[9rem] truncate bg-transparent text-white outline-none sm:max-w-[14rem] [&>option]:text-ink"
+          className="h-8 max-w-[7.5rem] truncate bg-transparent text-white outline-none sm:max-w-[14rem] [&>option]:text-ink"
         >
           {branches.map((b) => (
             <option key={b.id} value={b.id}>

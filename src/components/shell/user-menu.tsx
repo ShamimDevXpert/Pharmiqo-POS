@@ -43,7 +43,7 @@ export function UserMenu({
       >
         <CircleUserRound aria-hidden className="size-6" />
         <span className="hidden max-w-[10rem] truncate text-sm font-medium md:inline">{name}</span>
-        <ChevronDown aria-hidden className="size-4" />
+        <ChevronDown aria-hidden className="hidden size-4 sm:block" />
       </button>
       {open && (
         <div

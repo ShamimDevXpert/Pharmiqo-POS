@@ -12,7 +12,8 @@ test("public entry page shows Pharmiqo brand, tagline and attribution", async ({
 
   // No horizontal page scroll at any target viewport.
   const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
+    (w) => document.documentElement.scrollWidth - w,
+    page.viewportSize()!.width,
   );
   expect(overflow).toBeLessThanOrEqual(0);
 

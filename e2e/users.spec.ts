@@ -19,7 +19,8 @@ async function noSeriousA11y(page: Page) {
 
 async function noPageOverflow(page: Page) {
   const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
+    (w) => document.documentElement.scrollWidth - w,
+    page.viewportSize()!.width,
   );
   expect(overflow).toBeLessThanOrEqual(0);
 }

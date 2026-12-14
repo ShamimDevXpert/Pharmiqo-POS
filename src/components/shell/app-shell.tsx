@@ -9,6 +9,7 @@ import {
   CirclePlus,
   Undo2,
   ShoppingBasket,
+  ScanBarcode,
   ShoppingCart,
   Banknote,
   History,
@@ -67,6 +68,7 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   stockReport: Boxes,
   stockExpiry: CalendarClock,
   sell: ShoppingCart,
+  pos: ScanBarcode,
   cashRegister: Banknote,
   registers: History,
 };
@@ -189,7 +191,11 @@ export function AppShell(props: {
   );
 
   return (
-    <div className="flex min-h-dvh">
+    <div
+      className="flex min-h-dvh"
+      // Bars fixed to the bottom of a page (the POS) start where the sidebar ends.
+      style={{ "--sidebar-width": collapsed ? "72px" : "15rem" } as React.CSSProperties}
+    >
       {/* Desktop sidebar */}
       <aside
         className={`sticky top-0 hidden h-dvh shrink-0 flex-col bg-navy text-white lg:flex print:!hidden ${

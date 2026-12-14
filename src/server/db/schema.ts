@@ -1243,6 +1243,9 @@ export const sale = pgTable(
     /** Cash given back; the cash payment row is stored net of it. */
     changeGiven: bigint("change_given", { mode: "number" }).notNull().default(0),
     note: varchar("note", { length: 300 }),
+    /** D69: the commission agent of the sale and the agent's percentage at that moment. */
+    agentId: uuid("agent_id"),
+    agentCommissionBp: integer("agent_commission_bp"),
   },
   (t) => [
     uniqueIndex("sale_id_org_uq").on(t.id, t.organizationId),
@@ -1278,6 +1281,15 @@ export const sale = pgTable(
       sql`${t.changeGiven} >= 0 and (${t.cashTendered} is null and ${t.changeGiven} = 0 or ${t.cashTendered} >= ${t.changeGiven})`,
     ),
     check("sale_note_present", sql`${t.note} is null or btrim(${t.note}) <> ''`),
+    foreignKey({
+      name: "sale_agent_fk",
+      columns: [t.agentId, t.organizationId],
+      foreignColumns: [commissionAgent.id, commissionAgent.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "sale_agent_snapshot",
+      sql`(${t.agentId} is null) = (${t.agentCommissionBp} is null) and (${t.agentCommissionBp} is null or ${t.agentCommissionBp} between 0 and 10000)`,
+    ),
   ],
 );
 

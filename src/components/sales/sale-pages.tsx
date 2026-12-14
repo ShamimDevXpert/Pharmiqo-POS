@@ -75,6 +75,11 @@ export async function ViewSalePage(props: { id: string }) {
     ...(s.customerMobile
       ? ([["sales.field.mobile", s.customerMobile]] as [MessageKey, React.ReactNode][])
       : []),
+    ...(s.agentName
+      ? ([
+          ["sales.field.agent", `${s.agentName} (${formatPercentBp(s.agentCommissionBp ?? 0)}%)`],
+        ] as [MessageKey, React.ReactNode][])
+      : []),
     ...(s.note ? ([["sales.field.note", s.note]] as [MessageKey, React.ReactNode][]) : []),
   ];
   const totals: [string, string, string][] = [

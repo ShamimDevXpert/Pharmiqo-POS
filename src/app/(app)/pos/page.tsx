@@ -1,0 +1,64 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Forbidden } from "@/components/forbidden";
+import { PosScreen } from "@/components/pos/pos-screen";
+import { businessDate } from "@/lib/dates";
+import { t } from "@/lib/i18n";
+import { requireStaff } from "@/server/auth/page-guard";
+import { posCustomers, posOptions, posProducts } from "@/server/domain/pos";
+import { currentRegister } from "@/server/domain/registers";
+import { canChangePrice, canDiscount, canSell } from "@/server/domain/sales";
+
+export const metadata: Metadata = { title: "POS" };
+export const dynamic = "force-dynamic";
+
+/** The counter (D66): sells from the location of the user's open register. */
+export default async function Page() {
+  const ctx = await requireStaff();
+  if (!canSell(ctx)) return <Forbidden />;
+  const register = await currentRegister(ctx);
+  if (!register) {
+    return (
+      <div className="mx-auto flex max-w-xl flex-col gap-4">
+        <h1 className="text-2xl font-semibold text-navy">{t("pos.title")}</h1>
+        <div className="rounded-xl border border-line bg-white p-5 shadow-sm">
+          <p id="pos-no-register" className="text-sm">
+            {t("pos.noRegister")}
+          </p>
+          <Link
+            href="/registers/current"
+            className="mt-4 inline-flex h-11 items-center rounded-md bg-navy px-4 text-sm font-semibold text-white hover:bg-slate-800"
+          >
+            {t("pos.openRegister")}
+          </Link>
+        </div>
+      </div>
+    );
+  }
+  const [options, products, customers] = await Promise.all([
+    posOptions(ctx),
+    posProducts(ctx, { q: "", category: null, brand: null, limit: 24 }),
+    posCustomers(ctx, { q: "", limit: 1 }),
+  ]);
+  const walkIn = customers.items.find((c) => c.isDefault);
+  // Every business has its Walk-in Customer; without it nothing can be sold for cash.
+  if (!walkIn) throw new Error("The Walk-in Customer is missing");
+  return (
+    <PosScreen
+      register={{ id: register.id, branchName: register.branchName }}
+      otherBranch={
+        ctx.currentBranch && ctx.currentBranch.id !== register.branchId
+          ? ctx.currentBranch.name
+          : null
+      }
+      walkIn={walkIn}
+      agents={options.agents}
+      categories={options.categories}
+      brands={options.brands}
+      products={products.items}
+      canPrice={canChangePrice(ctx)}
+      canDiscount={canDiscount(ctx)}
+      today={businessDate(new Date())}
+    />
+  );
+}

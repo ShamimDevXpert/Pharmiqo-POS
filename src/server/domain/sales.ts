@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { businessDate } from "@/lib/dates";
+import { formatTaka } from "@/lib/money";
 import type { PaymentMethod } from "@/lib/payments";
 import {
   allocateFefo,
@@ -20,7 +21,9 @@ import {
   batch,
   branch,
   cashRegister,
+  commissionAgent,
   contact,
+  customerGroup,
   documentSequence,
   product,
   productPack,
@@ -136,8 +139,10 @@ export async function postSale(
           isDefault: contact.isDefault,
           isActive: contact.isActive,
           creditLimit: contact.creditLimit,
+          groupDiscountBp: customerGroup.discountBp,
         })
         .from(contact)
+        .leftJoin(customerGroup, eq(customerGroup.id, contact.customerGroupId))
         .where(
           and(
             eq(contact.organizationId, org),
@@ -149,6 +154,20 @@ export async function postSale(
         throw invalid([{ path: "customerId", message: "Choose an active customer" }]);
       }
 
+      // D69: the agent and the agent's percentage as it is now.
+      let agent: { id: string; commissionBp: number } | null = null;
+      if (input.agentId) {
+        const [found] = await tx
+          .select({ id: commissionAgent.id, commissionBp: commissionAgent.commissionBp })
+          .from(commissionAgent)
+          .where(
+            and(eq(commissionAgent.organizationId, org), eq(commissionAgent.id, input.agentId)),
+          )
+          .for("share");
+        if (!found) throw invalid([{ path: "agentId", message: "Choose a commission agent" }]);
+        agent = found;
+      }
+
       // Products and pack sizes as they are now.
       const productIds = [...new Set(input.lines.map((l) => l.productId))];
       const products = await tx
@@ -157,6 +176,7 @@ export async function postSale(
           name: product.name,
           isActive: product.isActive,
           sellingPrice: product.sellingPrice,
+          unitId: product.unitId,
           unitName: unit.name,
         })
         .from(product)
@@ -188,8 +208,10 @@ export async function postSale(
           });
           return null;
         }
-        const pack = l.unitId ? packOf(l.productId, l.unitId) : null;
-        if (l.unitId && !pack) {
+        // The product's own stock unit may be named; it is the same as naming none.
+        const unitId = l.unitId === p.unitId ? null : l.unitId;
+        const pack = unitId ? packOf(l.productId, unitId) : null;
+        if (unitId && !pack) {
           issues.push({
             path: `lines.${i}.unitId`,
             message: `${p.name} is not sold in this unit`,
@@ -227,16 +249,31 @@ export async function postSale(
         if (err instanceof RangeError) throw invalid([{ path: "lines", message: err.message }]);
         throw err;
       }
+      // D72: never post at another total than the one the seller was shown.
+      if (input.expectedTotal !== null && input.expectedTotal !== totals.total) {
+        throw new DomainError(
+          409,
+          "TOTAL_CHANGED",
+          `The total is now ${formatTaka(totals.total)}, not ${formatTaka(input.expectedTotal)}: a price has changed. Check the cart and take the payment again.`,
+          { total: totals.total, expectedTotal: input.expectedTotal },
+        );
+      }
 
-      // D60: discounts need the permission and stay within the personal maximum.
-      const discounted = totals.lineDiscounts > 0 || totals.discountAmount > 0;
+      // D70: a percentage on the invoice up to the customer's group discount is the business's
+      // own rate for that customer: no permission and no personal maximum apply to it.
+      const groupRate =
+        input.discount.type === "percent" &&
+        input.discount.value <= (customer.groupDiscountBp ?? 0);
+      // D60: other discounts need the permission and stay within the personal maximum.
+      const discounted = totals.lineDiscounts > 0 || (totals.discountAmount > 0 && !groupRate);
       if (discounted && !canDiscount(ctx)) {
         throw forbidden("DISCOUNT_NOT_ALLOWED", "You are not allowed to give discounts.");
       }
       const overLimit =
         totals.lines.some(
           (l, i) => !withinDiscountLimit(lines[i]!.line.discount, l.gross, ctx.maxDiscountBp),
-        ) || !withinDiscountLimit(input.discount, totals.subtotal, ctx.maxDiscountBp);
+        ) ||
+        (!groupRate && !withinDiscountLimit(input.discount, totals.subtotal, ctx.maxDiscountBp));
       if (overLimit) {
         throw forbidden(
           "DISCOUNT_LIMIT",
@@ -361,6 +398,8 @@ export async function postSale(
           cashTendered: settlement.cashTendered,
           changeGiven: settlement.change,
           note: input.note,
+          agentId: agent?.id ?? null,
+          agentCommissionBp: agent?.commissionBp ?? null,
         })
         .returning({ id: sale.id });
       if (!header) throw new Error("Sale insert failed");
@@ -439,6 +478,9 @@ export async function postSale(
           invoiceNo,
           registerId: register.id,
           customerId: customer.id,
+          agentId: agent?.id ?? null,
+          agentCommissionBp: agent?.commissionBp ?? null,
+          groupDiscount: groupRate && totals.discountAmount > 0,
           total: totals.total,
           paid: settlement.paid,
           due: settlement.due,
@@ -483,6 +525,9 @@ export type SaleView = {
   customerCode: string;
   customerMobile: string | null;
   soldByName: string;
+  /** D69: the commission agent and the percentage (basis points) stored with the sale. */
+  agentName: string | null;
+  agentCommissionBp: number | null;
   gross: number;
   lineDiscounts: number;
   subtotal: number;
@@ -548,6 +593,10 @@ export async function getSale(ctx: StaffContext, id: string): Promise<SaleView> 
       customerMobile: contact.mobile,
       soldBy: sale.soldBy,
       soldByName: user.name,
+      agentName: sql<
+        string | null
+      >`(select concat_ws(' ', a.prefix, a.first_name, a.last_name) from commission_agent a where a.id = "sale"."agent_id")`,
+      agentCommissionBp: sale.agentCommissionBp,
       subtotal: sale.subtotal,
       discountType: sale.discountType,
       discountValue: sale.discountValue,

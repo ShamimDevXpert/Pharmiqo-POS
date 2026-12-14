@@ -48,6 +48,7 @@ erDiagram
   branch ||--o{ cash_register : "shift at"
   user ||--o{ cash_register : "opens, closes"
   cash_register ||--o{ sale : records
+  agent ||--o{ sale : "commission on"
   sale ||--o{ sale_line : has
   sale_line ||--o{ sale_allocation : "lot allocation"
   sale ||--o{ sale_payment : "paid by"
@@ -85,4 +86,4 @@ with cash tendered, `sale_line.quantity = entered_quantity × pack_quantity` and
 Deferred constraint triggers check at commit that a sale's subtotal equals the sum of its lines (at least
 one), every line is fully allocated to batches of its own product, and the payments are not above the
 total. `sale_line` keeps the product name, unit name, pack size and list price as they were at posting;
-`sale_allocation` keeps the batch cost. Stock leaves through `stock_movement` type `sale`.
+`sale_allocation` keeps the batch cost. `sale.agent_id` with `agent_commission_bp` (D69, migration 0015) names a commission agent of the same organization and the percentage of that moment; both are set or both are null (CHECK), and the foreign key refuses deleting such an agent. Stock leaves through `stock_movement` type `sale`.

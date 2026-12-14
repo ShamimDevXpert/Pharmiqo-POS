@@ -118,12 +118,39 @@ export const SaleInput = z
       .min(1, "Add at least one product")
       .max(MAX_SALE_LINES, `At most ${MAX_SALE_LINES} lines on one sale`),
     discount: Discount,
+    /** D69: the commission agent of this sale. */
+    agentId: z
+      .uuid("Choose a commission agent")
+      .nullish()
+      .transform((v) => v ?? null),
     payments: z
       .array(SalePayment)
       .max(MAX_SALE_PAYMENTS, `At most ${MAX_SALE_PAYMENTS} payments on one sale`)
       .optional()
       .default([]),
     note: optionalText(300),
+    /**
+     * D72: the total the seller was shown. When prices have changed since, the sale is refused
+     * instead of being posted at another amount.
+     */
+    expectedTotal: z
+      .string()
+      .trim()
+      .nullish()
+      .transform((v, ctx) => {
+        if (v === null || v === undefined || v === "") return null;
+        try {
+          const p = parseTaka(v);
+          if (p < 0 || p > MAX_SALE_TOTAL) throw new RangeError();
+          return p;
+        } catch {
+          ctx.addIssue({
+            code: "custom",
+            message: "Enter an amount of 0 or more, at most 2 decimals",
+          });
+          return z.NEVER;
+        }
+      }),
   })
   .superRefine((v, ctx) => {
     if (v.payments.filter((p) => p.method === "cash").length > 1) {
@@ -131,3 +158,25 @@ export const SaleInput = z
     }
   });
 export type SaleInput = z.infer<typeof SaleInput>;
+
+const optionalId = (message: string) =>
+  z
+    .union([z.literal(""), z.uuid(message)])
+    .optional()
+    .transform((v) => (v ? v : null));
+
+/** POS product panel and search: text or a scanned code, narrowed by category and brand. */
+export const PosProductQuery = z.object({
+  q: z.string().trim().max(100, "At most 100 characters").optional().default(""),
+  category: optionalId("Choose a category"),
+  brand: optionalId("Choose a brand"),
+  limit: z.coerce.number().int().min(1).max(60).optional().default(24),
+});
+export type PosProductQuery = z.infer<typeof PosProductQuery>;
+
+/** POS customer search: name, customer id or mobile. */
+export const PosCustomerQuery = z.object({
+  q: z.string().trim().max(100, "At most 100 characters").optional().default(""),
+  limit: z.coerce.number().int().min(1).max(20).optional().default(8),
+});
+export type PosCustomerQuery = z.infer<typeof PosCustomerQuery>;

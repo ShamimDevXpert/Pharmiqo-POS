@@ -317,6 +317,8 @@ describe("sale input", () => {
     });
     expect(v).toEqual({
       customerId: null,
+      agentId: null,
+      expectedTotal: null,
       lines: [
         {
           productId: P,

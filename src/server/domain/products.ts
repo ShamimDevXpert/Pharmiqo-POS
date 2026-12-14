@@ -807,8 +807,13 @@ export async function searchProducts(
   return { items: await productHits(ctx.organization.id, q) };
 }
 
-/** The search itself, without a permission check: callers decide who may search. */
-export async function productHits(orgId: string, q: ProductSearchQuery): Promise<ProductHit[]> {
+/**
+ * The conditions of a product search over active products, for a query that selects from
+ * `product`: every word must appear in the name, generic name, strength, SKU or a barcode.
+ * `exact` says that the whole text is the product's SKU or one of its barcodes (a scan);
+ * `order` puts such a product first, then names that begin with the text.
+ */
+export function productSearch(orgId: string, text: string) {
   const db = getDb();
   const hasCode = (match: SQL) =>
     exists(
@@ -818,7 +823,7 @@ export async function productHits(orgId: string, q: ProductSearchQuery): Promise
         .where(and(eq(productBarcode.productId, product.id), match)),
     );
   const where: SQL[] = [eq(product.organizationId, orgId), eq(product.isActive, true)];
-  for (const word of q.q.split(/\s+/).filter(Boolean).slice(0, 6)) {
+  for (const word of text.split(/\s+/).filter(Boolean).slice(0, 6)) {
     const like = `%${escapeLike(word)}%`;
     where.push(
       or(
@@ -830,20 +835,26 @@ export async function productHits(orgId: string, q: ProductSearchQuery): Promise
       )!,
     );
   }
-  const code = q.q.toLowerCase();
+  const code = text.toLowerCase();
   const exact = sql<boolean>`(lower(${product.sku}) = ${code} or ${hasCode(sql`lower(${productBarcode.code}) = ${code}`)})`;
-  const rows = await db
+  const order = [
+    sql`case when ${exact} then 0 when ${product.name} ilike ${`${escapeLike(text)}%`} then 1 else 2 end`,
+    sql`lower(${product.name})`,
+    asc(product.id),
+  ];
+  return { where, exact, order };
+}
+
+/** The search itself, without a permission check: callers decide who may search. */
+export async function productHits(orgId: string, q: ProductSearchQuery): Promise<ProductHit[]> {
+  const { where, exact, order } = productSearch(orgId, q.q);
+  return getDb()
     .select({ ...hitSelection, exact })
     .from(product)
     .innerJoin(unit, eq(unit.id, product.unitId))
     .where(and(...where))
-    .orderBy(
-      sql`case when ${exact} then 0 when ${product.name} ilike ${`${escapeLike(q.q)}%`} then 1 else 2 end`,
-      sql`lower(${product.name})`,
-      asc(product.id),
-    )
+    .orderBy(...order)
     .limit(q.limit);
-  return rows;
 }
 
 /** Active products of this organization among `ids`, in the order asked; others are left out. */

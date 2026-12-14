@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm
 import type { AgentInput, AgentListQuery, UpdateAgentInput } from "@/lib/validation/agents";
 import type { StaffContext } from "@/server/auth/context";
 import { getDb } from "@/server/db/client";
-import { auditEvent, commissionAgent } from "@/server/db/schema";
+import { auditEvent, commissionAgent, sale } from "@/server/db/schema";
 import { DomainError } from "@/server/domain/errors";
 
 export type Agent = {
@@ -172,6 +172,25 @@ export async function updateAgent(ctx: StaffContext, id: string, input: UpdateAg
 export async function deleteAgent(ctx: StaffContext, id: string) {
   const current = await getAgent(ctx, id);
   await getDb().transaction(async (tx) => {
+    // D69: an agent named on a sale stays, so that the sale keeps its agent. The agent row is
+    // locked first: a sale that names it holds a key share on it until it commits.
+    await tx
+      .select({ id: commissionAgent.id })
+      .from(commissionAgent)
+      .where(eq(commissionAgent.id, id))
+      .for("update");
+    const [used] = await tx
+      .select({ id: sale.id })
+      .from(sale)
+      .where(and(eq(sale.organizationId, ctx.organization.id), eq(sale.agentId, id)))
+      .limit(1);
+    if (used) {
+      throw new DomainError(
+        409,
+        "AGENT_IN_USE",
+        "This agent is named on sales and cannot be deleted.",
+      );
+    }
     await tx
       .delete(commissionAgent)
       .where(
