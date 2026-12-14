@@ -138,3 +138,13 @@ Money is poisha in answers; requests carry amounts as typed ("12.50"). The serve
 - `DELETE /api/v1/purchases/{id}` (`purchases.manage`) → `204`; only while Ordered.
 - `GET /api/v1/purchases/export?format=csv|xlsx` (`purchases.view`): the list's filters and sort, all pages.
 - `GET /api/v1/purchases/products?q&limit` (`purchases.manage`) → `{items: [{id, name, genericName, strength, sku, purchasePrice, units: [{id, name, shortName, quantity}], exact}]}`: active products for the form's picker; the stock unit comes first.
+
+### Supplier payments (M04.03)
+
+Every purchase in a list or on its own carries `paid`, `due`, `dueDate` (purchase date + pay term, or null) and `paymentStatus: none|paid|due|partial|overdue|partial_overdue` (`none` until it is received). The list also takes `payment=all|unpaid|paid|due|partial|overdue|partial_overdue` and `sort=due`, and answers `paidTotal` and `dueTotal` next to `grandTotal`. `POST`/`PATCH /api/v1/purchases` accept `payment: {amount, method}` with `status: received` (needs `purchases.pay`; at most the grand total; dated with the purchase; error path `payment.amount`).
+
+- `GET /api/v1/purchases/{id}/payments` (`purchases.view`) → `{purchaseId, total, paid, due, dueDate, paymentStatus, payments: [{id, amount, method, paidOn, reference, note, reversesId, reversed, addedBy, createdAt}]}`; a reversal has a negative `amount` and `reversesId`.
+- `POST /api/v1/purchases/{id}/payments` (`purchases.pay`, `Idempotency-Key`) `{amount, method: cash|card|bkash|nagad|bank|cheque|other, paidOn, reference?, note?}` → `201 {id, purchaseId, amount, due}` (`200` on a replay). Errors: `422 VALIDATION` (`amount` above the due, `paidOn` in the future, …), `409 PURCHASE_NOT_RECEIVED`, `409 IDEMPOTENCY_KEY_REUSED`.
+- `POST /api/v1/supplier-payments/{id}/reverse` (`purchases.pay`) `{reason}` (3–300 characters) → `201 {id, purchaseId, amount, due}`. Errors: `409 ALREADY_REVERSED`, `409 NOT_REVERSIBLE` (a reversal).
+- `GET /api/v1/contacts/{id}/supplier-payments` (`purchases.view`) → `{supplierId, due, purchases: [{id, referenceNo, purchaseDate, total, paid, due, dueDate, paymentStatus}]}`: unpaid received purchases at the caller's branches, oldest first.
+- `POST /api/v1/contacts/{id}/supplier-payments` (`purchases.pay`, `Idempotency-Key`): the payment body → `201 {supplierId, groupId, amount, allocations: [{purchaseId, referenceNo, amount}], due}`; the amount is spread over those purchases, oldest first, one payment row each. `422` when it is more than the due.

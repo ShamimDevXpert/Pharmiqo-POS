@@ -47,6 +47,13 @@ import {
 import { DomainError } from "@/server/domain/errors";
 import { productHits } from "@/server/domain/products";
 import { idempotent, postStock, type Tx } from "@/server/domain/stock";
+import {
+  dueDateSql,
+  figures,
+  paidSql,
+  recordPayment,
+  type PaymentFigures,
+} from "@/server/domain/supplier-payments";
 
 export const canViewPurchases = (ctx: StaffContext) => ctx.permissions.has("purchases.view");
 export const canManagePurchases = (ctx: StaffContext) => ctx.permissions.has("purchases.manage");
@@ -103,10 +110,12 @@ export type PurchaseRow = {
   subtotal: number;
   discountAmount: number;
   total: number;
+  payTermValue: number | null;
+  payTermUnit: "days" | "months" | null;
   addedBy: string | null;
   createdAt: string;
   updatedAt: string;
-};
+} & PaymentFigures;
 
 export type PurchaseLineView = {
   id: string;
@@ -136,8 +145,6 @@ export type Purchase = PurchaseRow & {
   supplierCode: string;
   supplierMobile: string | null;
   supplierAddress: string | null;
-  payTermValue: number | null;
-  payTermUnit: "days" | "months" | null;
   discountType: DiscountType;
   /** Poisha when fixed, basis points when percent. */
   discountValue: number;
@@ -158,6 +165,9 @@ const rowSelection = {
   subtotal: purchase.subtotal,
   discountAmount: purchase.discountAmount,
   total: purchase.total,
+  payTermValue: purchase.payTermValue,
+  payTermUnit: purchase.payTermUnit,
+  paid: paidSql,
   addedBy: user.name,
   createdAt: purchase.createdAt,
   updatedAt: purchase.updatedAt,
@@ -170,6 +180,31 @@ function visible(ctx: StaffContext): SQL {
     eq(purchase.organizationId, ctx.organization.id),
     ids.length ? inArray(purchase.branchId, ids) : sql`false`,
   )!;
+}
+
+const isReceived = sql`"purchase"."status" = 'received'`;
+/** Still owed on the purchase of the surrounding query, poisha; nothing before it is received. */
+const dueSql = sql<number>`(case when ${isReceived} then "purchase"."total" - ${paidSql} else 0 end)`;
+
+/** The purchases with one payment status on business day `today` (same rules as `paymentStatus`). */
+function paymentFilter(payment: Exclude<PurchaseListQuery["payment"], "all">, today: string): SQL {
+  const owed = sql`${isReceived} and ${paidSql} < "purchase"."total"`;
+  const late = sql`coalesce(${dueDateSql} < ${today}::date, false)`;
+  const part = sql`${paidSql} > 0`;
+  switch (payment) {
+    case "unpaid":
+      return owed;
+    case "paid":
+      return sql`${isReceived} and ${paidSql} >= "purchase"."total"`;
+    case "due":
+      return sql`${owed} and not ${part} and not ${late}`;
+    case "partial":
+      return sql`${owed} and ${part} and not ${late}`;
+    case "overdue":
+      return sql`${owed} and not ${part} and ${late}`;
+    case "partial_overdue":
+      return sql`${owed} and ${part} and ${late}`;
+  }
 }
 
 /** V01 0:48 purchases list. */
@@ -186,6 +221,7 @@ export async function listPurchases(
   if (q.status !== "all") where.push(eq(purchase.status, q.status));
   if (q.from) where.push(gte(purchase.purchaseDate, q.from));
   if (q.to) where.push(lte(purchase.purchaseDate, q.to));
+  if (q.payment !== "all") where.push(paymentFilter(q.payment, businessDate(new Date())));
   if (q.q) {
     const like = `%${escapeLike(q.q)}%`;
     where.push(
@@ -207,6 +243,7 @@ export async function listPurchases(
     supplier: sql`lower(${supplierName})`,
     status: purchase.status,
     total: purchase.total,
+    due: dueSql,
     added: purchase.createdAt,
   }[q.sort];
   const from = () =>
@@ -223,7 +260,12 @@ export async function listPurchases(
     ? await base.limit(20000)
     : await base.limit(q.pageSize).offset((q.page - 1) * q.pageSize);
   const [sum] = await db
-    .select({ n: count(), total: sql<string>`coalesce(sum(${purchase.total}), 0)::text` })
+    .select({
+      n: count(),
+      total: sql<string>`coalesce(sum(${purchase.total}), 0)::text`,
+      paid: sql<string>`coalesce(sum(${paidSql}), 0)::text`,
+      due: sql<string>`coalesce(sum(${dueSql}), 0)::text`,
+    })
     .from(purchase)
     .innerJoin(branch, eq(branch.id, purchase.branchId))
     .innerJoin(contact, eq(contact.id, purchase.supplierId))
@@ -231,12 +273,16 @@ export async function listPurchases(
   return {
     items: rows.map((r): PurchaseRow => ({
       ...r,
+      ...figures(r),
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString(),
     })),
     total: sum?.n ?? 0,
     /** Grand total of every purchase that matches the filters (all pages), poisha. */
     grandTotal: Number(sum?.total ?? 0),
+    /** Paid and still due over the same purchases, poisha. */
+    paidTotal: Number(sum?.paid ?? 0),
+    dueTotal: Number(sum?.due ?? 0),
     page: q.page,
     pageSize: q.pageSize,
   };
@@ -255,8 +301,6 @@ async function load(ctx: StaffContext, id: string): Promise<Purchase> {
       supplierCode: contact.code,
       supplierMobile: contact.mobile,
       supplierAddress: contact.address,
-      payTermValue: purchase.payTermValue,
-      payTermUnit: purchase.payTermUnit,
       discountType: purchase.discountType,
       discountValue: purchase.discountValue,
       note: purchase.note,
@@ -297,6 +341,7 @@ async function load(ctx: StaffContext, id: string): Promise<Purchase> {
     .orderBy(asc(purchaseLine.lineNo));
   return {
     ...p,
+    ...figures(p),
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
     receivedAt: p.receivedAt ? p.receivedAt.toISOString() : null,
@@ -689,6 +734,40 @@ async function receive(
   });
 }
 
+/**
+ * D45: money handed over while the purchase is saved as Received. Same transaction as the
+ * receipt, dated with the purchase. The caller holds the purchase row (it wrote it).
+ */
+async function payNow(
+  tx: Tx,
+  ctx: StaffContext,
+  p: { id: string; branchId: string; supplierId: string; referenceNo: string },
+  input: PurchaseInput,
+  total: number,
+): Promise<void> {
+  if (!input.payment) return;
+  if (!ctx.permissions.has("purchases.pay")) {
+    throw new AuthError(403, "FORBIDDEN", "You do not have permission to record payments.");
+  }
+  if (input.payment.amount > total) {
+    throw invalid([
+      { path: "payment.amount", message: "The payment cannot be more than the grand total" },
+    ]);
+  }
+  await recordPayment(
+    tx,
+    ctx,
+    { ...p, status: "received", total },
+    {
+      amount: input.payment.amount,
+      method: input.payment.method,
+      paidOn: input.purchaseDate,
+      reference: null,
+      note: null,
+    },
+  );
+}
+
 export type PurchaseResult = { id: string; referenceNo: string; status: PurchaseStatus };
 
 /** D01 §5.1 add purchase: saved as Ordered, or received at once (D39). */
@@ -731,6 +810,13 @@ export async function createPurchase(
             { id: p.id, branchId: input.branchId, referenceNo },
             lines.map((l, i) => ({ ...l, id: lineIds[i]! })),
             totals,
+          );
+          await payNow(
+            tx,
+            ctx,
+            { id: p.id, branchId: input.branchId, supplierId: input.supplierId, referenceNo },
+            input,
+            totals.total,
           );
         }
         return { id: p.id, referenceNo, status: input.status };
@@ -798,6 +884,13 @@ export async function updatePurchase(
           { id, branchId: input.branchId, referenceNo },
           lines.map((l, i) => ({ ...l, id: lineIds[i]! })),
           totals,
+        );
+        await payNow(
+          tx,
+          ctx,
+          { id, branchId: input.branchId, supplierId: input.supplierId, referenceNo },
+          input,
+          totals.total,
         );
       }
     });

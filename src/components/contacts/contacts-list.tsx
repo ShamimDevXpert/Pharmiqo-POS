@@ -10,17 +10,20 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Forbidden } from "@/components/forbidden";
+import { PaymentDialog } from "@/components/purchases/payment-dialog";
 import { StatusButton } from "@/components/users/status-button";
 import { ColumnVisibility } from "@/components/ui/column-visibility";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { PrintButton } from "@/components/ui/print-button";
 import { addedOn, payTermText } from "@/lib/contacts";
+import { businessDate, formatDisplayDate } from "@/lib/dates";
 import { t, type MessageKey } from "@/lib/i18n";
 import { formatTaka } from "@/lib/money";
 import { ContactListQuery, type ContactSide } from "@/lib/validation/contacts";
 import { requireStaff } from "@/server/auth/page-guard";
 import { customerGroupOptions, listContacts } from "@/server/domain/contacts";
+import { canPaySuppliers, supplierDues } from "@/server/domain/supplier-payments";
 
 type Col = { key: string; labelKey: MessageKey; sort: ContactListQuery["sort"] | null };
 
@@ -36,6 +39,8 @@ const SUPPLIER_COLS: Col[] = [
   { key: "mobile", labelKey: "contacts.col.mobile", sort: null },
   { key: "status", labelKey: "contacts.col.status", sort: null },
 ];
+const DUE_COL: Col = { key: "purchaseDue", labelKey: "contacts.col.purchaseDue", sort: null };
+const MONEY_COLS = new Set(["creditLimit", "purchaseDue"]);
 const CUSTOMER_COLS: Col[] = [
   { key: "code", labelKey: "contacts.col.code", sort: "code" },
   { key: "name", labelKey: "contacts.col.name", sort: "name" },
@@ -77,7 +82,18 @@ export async function ContactsList(props: {
   const canManage = (type: "supplier" | "customer" | "both") =>
     (type === "customer" || ctx.permissions.has("suppliers.manage")) &&
     (type === "supplier" || ctx.permissions.has("customers.manage"));
-  const COLUMNS = side === "supplier" ? SUPPLIER_COLS : CUSTOMER_COLS;
+  // V01 0:15 "Total Purchase Due": for those who may see purchases, at their own branches.
+  const showDue = side === "supplier" && ctx.permissions.has("purchases.view");
+  const dues = showDue
+    ? await supplierDues(
+        ctx,
+        data.items.map((c) => c.id),
+      )
+    : new Map<string, number>();
+  const mayPay = showDue && canPaySuppliers(ctx);
+  const today = formatDisplayDate(businessDate(new Date()));
+  const COLUMNS =
+    side === "supplier" ? (showDue ? [...SUPPLIER_COLS, DUE_COL] : SUPPLIER_COLS) : CUSTOMER_COLS;
   const base = side === "supplier" ? "/suppliers" : "/customers";
   const prefix = side === "supplier" ? "contacts.suppliers" : "contacts.customers";
   const notice = flat.deleted ? t("contacts.deleted") : null;
@@ -259,7 +275,7 @@ export async function ContactsList(props: {
                       aria-sort={
                         active ? (q.dir === "asc" ? "ascending" : "descending") : undefined
                       }
-                      className={`px-3 py-2.5 font-semibold ${c.key === "creditLimit" ? "text-right" : ""}`}
+                      className={`px-3 py-2.5 font-semibold ${MONEY_COLS.has(c.key) ? "text-right" : ""}`}
                     >
                       {c.sort ? (
                         <Link
@@ -309,6 +325,7 @@ export async function ContactsList(props: {
                   creditLimit:
                     c.creditLimit === null ? t("contacts.noLimit") : formatTaka(c.creditLimit),
                   payTerm: payTermText(c.payTermValue, c.payTermUnit),
+                  purchaseDue: formatTaka(dues.get(c.id) ?? 0),
                   group: c.customerGroupName,
                   added: <span className="tabular-nums">{addedOn(c.createdAt)}</span>,
                   address: c.address,
@@ -341,6 +358,16 @@ export async function ContactsList(props: {
                             {t("common.edit")}
                           </Link>
                         )}
+                        {mayPay && (dues.get(c.id) ?? 0) > 0 && (
+                          <PaymentDialog
+                            compact
+                            endpoint={`/api/v1/contacts/${c.id}/supplier-payments`}
+                            name={c.displayName}
+                            kind="supplier"
+                            due={dues.get(c.id) ?? 0}
+                            today={today}
+                          />
+                        )}
                         {manage && (
                           <StatusButton
                             id={c.id}
@@ -368,7 +395,7 @@ export async function ContactsList(props: {
                       <td
                         key={col.key}
                         data-col={col.key}
-                        className={`px-3 py-2.5 align-top ${col.key === "creditLimit" ? "text-right tabular-nums" : ""} ${col.key === "name" || col.key === "business" ? "font-medium" : ""}`}
+                        className={`px-3 py-2.5 align-top ${MONEY_COLS.has(col.key) ? "text-right tabular-nums" : ""} ${col.key === "name" || col.key === "business" ? "font-medium" : ""}`}
                       >
                         {cells[col.key]}
                       </td>

@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { parseDisplayDate } from "@/lib/dates";
 import { t } from "@/lib/i18n";
 import { formatTaka, parseTaka } from "@/lib/money";
+import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/payments";
 import { parsePercentBp } from "@/lib/percent";
 import { productLabel } from "@/lib/products";
 import {
@@ -40,6 +41,9 @@ export type PurchaseFormValues = {
   discountType: DiscountType;
   discountValue: string;
   note: string;
+  /** Taka paid to the supplier now; "" = nothing. Used only while the status is Received. */
+  paymentAmount: string;
+  paymentMethod: PaymentMethod;
   lines: PurchaseFormLine[];
 };
 type Line = PurchaseFormLine & { uid: number };
@@ -71,6 +75,8 @@ export function PurchaseForm(props: {
   expectedUpdatedAt?: string;
   branches: { id: string; name: string }[];
   suppliers: SupplierOption[];
+  /** The user may record supplier payments (purchases.pay). */
+  canPay: boolean;
   initial: PurchaseFormValues;
 }) {
   const router = useRouter();
@@ -205,6 +211,19 @@ export function PurchaseForm(props: {
     }
   };
 
+  // Money can change hands only for goods that are received.
+  const payNow = props.canPay && v.status === "received";
+  const dueAfter = (() => {
+    if (!preview) return null;
+    if (!payNow || !v.paymentAmount.trim()) return preview.total;
+    try {
+      const paid = parseTaka(v.paymentAmount);
+      return paid < 0 || paid > preview.total ? null : preview.total - paid;
+    } catch {
+      return null;
+    }
+  })();
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     const local: Record<string, string> = {};
@@ -225,6 +244,7 @@ export function PurchaseForm(props: {
       payTermUnit: v.payTermUnit,
       discount: { type: v.discountType, value: v.discountValue },
       note: v.note,
+      ...(payNow ? { payment: { amount: v.paymentAmount, method: v.paymentMethod } } : {}),
       lines: lines.map((l, i) => {
         let expiryDate: string | null = null;
         if (!l.noExpiry && l.expiry.trim()) {
@@ -788,6 +808,51 @@ export function PurchaseForm(props: {
               />
               {errorOf("note")}
             </div>
+            {payNow && (
+              <>
+                <div>
+                  <label className={labelCls} htmlFor={`${uid}-payment.amount`}>
+                    {t("payments.field.paidNow")}
+                  </label>
+                  <input
+                    {...fieldProps("payment.amount")}
+                    form={`${uid}-form`}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    maxLength={14}
+                    value={v.paymentAmount}
+                    onChange={(e) => set("paymentAmount", e.target.value, "payment.amount")}
+                    aria-describedby={`${uid}-payment-hint${errors["payment.amount"] ? ` ${uid}-payment.amount-err` : ""}`}
+                    className={`${inputCls} mt-1 tabular-nums`}
+                  />
+                  {errorOf("payment.amount")}
+                  <p id={`${uid}-payment-hint`} className="mt-1 text-xs text-muted">
+                    {t("payments.field.paidNowHint")}
+                  </p>
+                </div>
+                <div>
+                  <label className={labelCls} htmlFor={`${uid}-payment.method`}>
+                    {t("payments.field.method")}
+                  </label>
+                  <select
+                    {...fieldProps("payment.method")}
+                    form={`${uid}-form`}
+                    value={v.paymentMethod}
+                    onChange={(e) =>
+                      set("paymentMethod", e.target.value as PaymentMethod, "payment.method")
+                    }
+                    className={`${inputCls} mt-1`}
+                  >
+                    {PAYMENT_METHODS.map((m) => (
+                      <option key={m} value={m}>
+                        {t(`payments.method.${m}`)}
+                      </option>
+                    ))}
+                  </select>
+                  {errorOf("payment.method")}
+                </div>
+              </>
+            )}
           </div>
           <dl
             aria-live="polite"
@@ -810,6 +875,14 @@ export function PurchaseForm(props: {
             >
               {preview ? formatTaka(preview.total) : "—"}
             </dd>
+            {payNow && (
+              <>
+                <dt className="text-muted">{t("payments.dueAfter")}</dt>
+                <dd data-total="due" className="text-right">
+                  {dueAfter === null ? "—" : formatTaka(dueAfter)}
+                </dd>
+              </>
+            )}
           </dl>
         </div>
       </section>

@@ -37,6 +37,9 @@ erDiagram
   unit ||--o{ purchase_line : "entered in"
   purchase_line |o--o| batch : "creates when received"
   organization ||--o{ document_sequence : numbers
+  purchase ||--o{ supplier_payment : "paid by"
+  contact ||--o{ supplier_payment : "paid to"
+  supplier_payment |o--o| supplier_payment : reverses
   register ||--o{ shift : opens
   shift ||--o{ sale : records
   sale ||--o{ sale_line : has
@@ -56,3 +59,5 @@ posted documents are immutable; reversals are linked compensating rows.
 A received `purchase` and its lines are refused any change by database triggers (D39);
 `purchase.total = subtotal − discount_amount` and `purchase_line.quantity = entered_quantity × pack_quantity`
 are CHECK constraints.
+`supplier_payment` is append-only by trigger (D43): a payment has a positive amount, a reversal a negative
+one and a unique `reverses_id`; paid and due of a purchase are sums over it and are stored nowhere else.

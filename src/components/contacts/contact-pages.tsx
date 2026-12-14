@@ -3,7 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ContactForm, type ContactFormValues } from "@/components/contacts/contact-form";
 import { Forbidden } from "@/components/forbidden";
+import { PaymentDialog } from "@/components/purchases/payment-dialog";
+import { PaymentStatusBadge } from "@/components/purchases/purchase-pages";
 import { addedOn, payTermText } from "@/lib/contacts";
+import { businessDate, formatDisplayDate } from "@/lib/dates";
 import { t, type MessageKey } from "@/lib/i18n";
 import { formatTaka } from "@/lib/money";
 import type { ContactSide } from "@/lib/validation/contacts";
@@ -11,6 +14,7 @@ import type { StaffContext } from "@/server/auth/context";
 import { requireStaff } from "@/server/auth/page-guard";
 import { customerGroupOptions, getContact, type Contact } from "@/server/domain/contacts";
 import { DomainError } from "@/server/domain/errors";
+import { canPaySuppliers, supplierDue } from "@/server/domain/supplier-payments";
 
 const BASE: Record<ContactSide, string> = { supplier: "/suppliers", customer: "/customers" };
 const LIST_TITLE: Record<ContactSide, MessageKey> = {
@@ -178,6 +182,10 @@ export async function ViewContactPage(props: { side: ContactSide; id: string; sa
     ],
     ["contacts.col.added", addedOn(c.createdAt)],
   ];
+  const owed =
+    side === "supplier" && ctx.permissions.has("purchases.view")
+      ? await supplierDue(ctx, c.id)
+      : null;
   const notice =
     props.saved === "created"
       ? t("contacts.created")
@@ -217,6 +225,107 @@ export async function ViewContactPage(props: { side: ContactSide; id: string; sa
           ))}
         </dl>
       </section>
+      {owed && (
+        <section
+          aria-labelledby="supplier-due"
+          className="rounded-xl border border-line bg-white p-4 shadow-sm sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="supplier-due" className="text-lg font-semibold text-navy">
+              {t("payments.supplier.title")}
+            </h2>
+            {canPaySuppliers(ctx) && owed.due > 0 && (
+              <div className="print:hidden">
+                <PaymentDialog
+                  endpoint={`/api/v1/contacts/${c.id}/supplier-payments`}
+                  name={c.displayName}
+                  kind="supplier"
+                  due={owed.due}
+                  today={formatDisplayDate(businessDate(new Date()))}
+                />
+              </div>
+            )}
+          </div>
+          {owed.purchases.length === 0 ? (
+            <p className="mt-3 text-sm text-muted">{t("payments.supplier.none")}</p>
+          ) : (
+            <div className="mt-3 overflow-x-auto">
+              <table id="supplier-due-table" className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-line text-left">
+                    <th scope="col" className="px-2 py-2.5 font-semibold sm:px-3">
+                      {t("purchases.col.reference")}
+                    </th>
+                    <th
+                      scope="col"
+                      className="hidden px-2 py-2.5 font-semibold sm:table-cell sm:px-3"
+                    >
+                      {t("purchases.col.date")}
+                    </th>
+                    <th scope="col" className="px-2 py-2.5 font-semibold sm:px-3">
+                      {t("purchases.col.paymentStatus")}
+                    </th>
+                    <th
+                      scope="col"
+                      className="hidden px-2 py-2.5 text-right font-semibold md:table-cell sm:px-3"
+                    >
+                      {t("purchases.col.total")}
+                    </th>
+                    <th scope="col" className="px-2 py-2.5 text-right font-semibold sm:px-3">
+                      {t("purchases.col.due")}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {owed.purchases.map((r) => (
+                    <tr key={r.id} className="border-b border-line/70">
+                      <td className="px-2 py-2.5 align-top sm:px-3">
+                        <Link
+                          href={`/purchases/${r.id}`}
+                          className="font-medium text-blue-700 hover:underline"
+                        >
+                          {r.referenceNo}
+                        </Link>
+                        <span className="block text-xs text-muted tabular-nums sm:hidden">
+                          {formatDisplayDate(r.purchaseDate)}
+                        </span>
+                      </td>
+                      <td className="hidden px-2 py-2.5 align-top tabular-nums sm:table-cell sm:px-3">
+                        {formatDisplayDate(r.purchaseDate)}
+                      </td>
+                      <td className="px-2 py-2.5 align-top sm:px-3">
+                        <PaymentStatusBadge status={r.paymentStatus} />
+                      </td>
+                      <td className="hidden px-2 py-2.5 text-right align-top tabular-nums md:table-cell sm:px-3">
+                        {formatTaka(r.total)}
+                      </td>
+                      <td className="px-2 py-2.5 text-right align-top tabular-nums sm:px-3">
+                        {formatTaka(r.due)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th scope="row" className="px-2 py-2.5 text-left font-semibold sm:px-3">
+                      {t("payments.supplier.total")}
+                    </th>
+                    <td className="hidden sm:table-cell" />
+                    <td />
+                    <td className="hidden md:table-cell" />
+                    <td
+                      data-total="supplier-due"
+                      className="px-2 py-2.5 text-right font-semibold tabular-nums sm:px-3"
+                    >
+                      {formatTaka(owed.due)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

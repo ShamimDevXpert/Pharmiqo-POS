@@ -11,7 +11,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Forbidden } from "@/components/forbidden";
 import { PurchaseFilterCarry, PurchaseFilters } from "@/components/purchases/purchase-filters";
-import { StatusBadge } from "@/components/purchases/purchase-pages";
+import { PaymentStatusBadge, StatusBadge } from "@/components/purchases/purchase-pages";
 import { ColumnVisibility } from "@/components/ui/column-visibility";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
@@ -34,7 +34,7 @@ export const dynamic = "force-dynamic";
 type Col = {
   key: string;
   labelKey: MessageKey;
-  sort: PurchaseListQuery["sort"];
+  sort: PurchaseListQuery["sort"] | null;
   money?: boolean;
 };
 const COLUMNS: Col[] = [
@@ -44,13 +44,12 @@ const COLUMNS: Col[] = [
   { key: "supplier", labelKey: "purchases.col.supplier", sort: "supplier" },
   { key: "status", labelKey: "purchases.col.status", sort: "status" },
   { key: "total", labelKey: "purchases.col.total", sort: "total", money: true },
+  { key: "paymentStatus", labelKey: "purchases.col.paymentStatus", sort: null },
+  { key: "due", labelKey: "purchases.col.due", sort: "due", money: true },
   { key: "addedBy", labelKey: "purchases.col.addedBy", sort: "added" },
 ];
 
-/**
- * V01 0:48 purchases list. Payment status and payment due arrive with supplier payments
- * (M04.03); they are not shown as empty columns before that.
- */
+/** V01 0:48 purchases list, with payment status and payment due (D01 §5.2). */
 export default async function PurchasesPage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
@@ -80,6 +79,7 @@ export default async function PurchasesPage(props: {
   const exportHref = (format: "csv" | "xlsx") => {
     const p = new URLSearchParams({ format, sort: q.sort, dir: q.dir, status: q.status });
     for (const k of ["q", "branch", "supplier", "from", "to"] as const) if (q[k]) p.set(k, q[k]);
+    if (q.payment !== "all") p.set("payment", q.payment);
     return `/api/v1/purchases/export?${p.toString()}`;
   };
   const from = data.total === 0 ? 0 : (q.page - 1) * q.pageSize + 1;
@@ -172,14 +172,14 @@ export default async function PurchasesPage(props: {
         <p className="mt-2 text-xs text-muted print:hidden">{t("agents.pdfHint")}</p>
 
         <div id="purchases-table" className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[900px] border-collapse text-sm">
+          <table className="w-full min-w-[1100px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-line text-left">
                 <th scope="col" className="px-3 py-2.5 font-semibold print:hidden">
                   {t("common.actions")}
                 </th>
                 {COLUMNS.map((c) => {
-                  const active = q.sort === c.sort;
+                  const active = c.sort !== null && q.sort === c.sort;
                   const Icon = !active ? ArrowUpDown : q.dir === "asc" ? ArrowUp : ArrowDown;
                   return (
                     <th
@@ -191,17 +191,21 @@ export default async function PurchasesPage(props: {
                       }
                       className={`px-3 py-2.5 font-semibold ${c.money ? "text-right" : ""}`}
                     >
-                      <Link
-                        href={link({
-                          sort: c.sort,
-                          dir: active && q.dir === "asc" ? "desc" : "asc",
-                          page: 1,
-                        })}
-                        className="inline-flex items-center gap-1 hover:text-blue-700"
-                      >
-                        {t(c.labelKey)}
-                        <Icon aria-hidden className="size-3.5 text-muted print:hidden" />
-                      </Link>
+                      {c.sort ? (
+                        <Link
+                          href={link({
+                            sort: c.sort,
+                            dir: active && q.dir === "asc" ? "desc" : "asc",
+                            page: 1,
+                          })}
+                          className="inline-flex items-center gap-1 hover:text-blue-700"
+                        >
+                          {t(c.labelKey)}
+                          <Icon aria-hidden className="size-3.5 text-muted print:hidden" />
+                        </Link>
+                      ) : (
+                        t(c.labelKey)
+                      )}
                     </th>
                   );
                 })}
@@ -223,6 +227,8 @@ export default async function PurchasesPage(props: {
                   supplier: p.supplierName,
                   status: <StatusBadge status={p.status} />,
                   total: formatTaka(p.total),
+                  paymentStatus: <PaymentStatusBadge status={p.paymentStatus} />,
+                  due: p.status === "received" ? formatTaka(p.due) : "—",
                   addedBy: p.addedBy,
                 };
                 const mayChange = canManage && p.status === "ordered";
@@ -273,9 +279,28 @@ export default async function PurchasesPage(props: {
           </table>
         </div>
         {data.total > 0 && (
-          <p id="purchases-grand-total" className="mt-3 text-right text-sm">
-            <span className="text-muted">{t("purchases.listTotal")}: </span>
-            <span className="font-semibold tabular-nums">{formatTaka(data.grandTotal)}</span>
+          <p
+            id="purchases-grand-total"
+            className="mt-3 flex flex-wrap justify-end gap-x-6 gap-y-1 text-sm"
+          >
+            <span>
+              <span className="text-muted">{t("purchases.listTotal")}: </span>
+              <span data-sum="total" className="font-semibold tabular-nums">
+                {formatTaka(data.grandTotal)}
+              </span>
+            </span>
+            <span>
+              <span className="text-muted">{t("purchases.listPaid")}: </span>
+              <span data-sum="paid" className="font-semibold tabular-nums">
+                {formatTaka(data.paidTotal)}
+              </span>
+            </span>
+            <span>
+              <span className="text-muted">{t("purchases.listDue")}: </span>
+              <span data-sum="due" className="font-semibold tabular-nums">
+                {formatTaka(data.dueTotal)}
+              </span>
+            </span>
           </p>
         )}
 

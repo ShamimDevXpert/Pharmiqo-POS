@@ -877,6 +877,86 @@ export const purchaseLine = pgTable(
   ],
 );
 
+/* ------------------------------------------------------------------ */
+/* Supplier payments (M04.03)                                            */
+/* ------------------------------------------------------------------ */
+
+export const paymentMethod = pgEnum("payment_method", [
+  "cash",
+  "card",
+  "bkash",
+  "nagad",
+  "bank",
+  "cheque",
+  "other",
+]);
+
+/**
+ * Money paid to a supplier for one purchase (D43). Append-only (trigger in migration 0010): a
+ * mistake is corrected by a reversal row with the opposite amount that points at the original.
+ */
+export const supplierPayment = pgTable(
+  "supplier_payment",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id").notNull(),
+    supplierId: uuid("supplier_id").notNull(),
+    purchaseId: uuid("purchase_id").notNull(),
+    /** Poisha; positive for a payment, negative for its reversal. */
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    method: paymentMethod("method").notNull(),
+    /** Calendar date the money was paid (Asia/Dhaka). */
+    paidOn: date("paid_on", { mode: "string" }).notNull(),
+    /** Cheque number, transaction id and the like. */
+    reference: varchar("reference", { length: 60 }),
+    note: varchar("note", { length: 300 }),
+    /** The payment this row reverses. */
+    reversesId: uuid("reverses_id"),
+    /** Rows made by one "pay supplier" action share this id. */
+    groupId: uuid("group_id"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("supplier_payment_purchase_idx").on(t.purchaseId),
+    index("supplier_payment_supplier_idx").on(t.organizationId, t.supplierId, t.paidOn),
+    uniqueIndex("supplier_payment_reverses_uq")
+      .on(t.reversesId)
+      .where(sql`${t.reversesId} is not null`),
+    foreignKey({
+      name: "supplier_payment_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "supplier_payment_supplier_fk",
+      columns: [t.supplierId, t.organizationId],
+      foreignColumns: [contact.id, contact.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "supplier_payment_purchase_fk",
+      columns: [t.purchaseId, t.organizationId],
+      foreignColumns: [purchase.id, purchase.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "supplier_payment_reverses_fk",
+      columns: [t.reversesId],
+      foreignColumns: [t.id],
+    }).onDelete("restrict"),
+    check(
+      "supplier_payment_amount_sign",
+      sql`${t.amount} <> 0 and (${t.reversesId} is null) = (${t.amount} > 0)`,
+    ),
+    check(
+      "supplier_payment_reference_present",
+      sql`${t.reference} is null or btrim(${t.reference}) <> ''`,
+    ),
+  ],
+);
+
 export const auditEvent = pgTable(
   "audit_event",
   {

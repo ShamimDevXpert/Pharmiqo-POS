@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Forbidden } from "@/components/forbidden";
 import { PurchaseForm, type PurchaseFormValues } from "@/components/purchases/purchase-form";
+import { PaymentDialog, ReversePaymentButton } from "@/components/purchases/payment-dialog";
 import { ReceiveButton } from "@/components/purchases/receive-button";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { PrintButton } from "@/components/ui/print-button";
@@ -10,8 +11,10 @@ import { payTermText } from "@/lib/contacts";
 import { businessDate, formatDisplayDate, formatDisplayDateTime } from "@/lib/dates";
 import { t, type MessageKey } from "@/lib/i18n";
 import { formatTaka } from "@/lib/money";
+import type { PaymentStatus } from "@/lib/payments";
 import { formatPercentBp } from "@/lib/percent";
 import type { StaffContext } from "@/server/auth/context";
+import { canPaySuppliers, purchasePayments } from "@/server/domain/supplier-payments";
 import { requireStaff } from "@/server/auth/page-guard";
 import { DomainError } from "@/server/domain/errors";
 import {
@@ -63,6 +66,8 @@ export async function NewPurchasePage() {
     discountType: "none",
     discountValue: "",
     note: "",
+    paymentAmount: "",
+    paymentMethod: "cash",
     lines: [],
   };
   return (
@@ -81,7 +86,7 @@ export async function NewPurchasePage() {
           )}
         </p>
       ) : (
-        <PurchaseForm mode="create" {...options} initial={initial} />
+        <PurchaseForm mode="create" {...options} canPay={canPaySuppliers(ctx)} initial={initial} />
       )}
     </div>
   );
@@ -125,6 +130,8 @@ export async function EditPurchasePage({ id }: { id: string }) {
           ? formatPercentBp(p.discountValue)
           : "",
     note: p.note ?? "",
+    paymentAmount: "",
+    paymentMethod: "cash",
     lines: p.lines.flatMap((l) => {
       const product = products[l.productId];
       return product
@@ -154,6 +161,7 @@ export async function EditPurchasePage({ id }: { id: string }) {
         expectedUpdatedAt={p.updatedAt}
         branches={options.branches}
         suppliers={suppliers}
+        canPay={canPaySuppliers(ctx)}
         initial={initial}
       />
     </div>
@@ -170,11 +178,33 @@ export function StatusBadge({ status }: { status: Purchase["status"] }) {
   );
 }
 
+const PAYMENT_TONE: Record<PaymentStatus, string> = {
+  none: "bg-slate-100 text-slate-700",
+  paid: "bg-emerald-50 text-emerald-800",
+  due: "bg-amber-100 text-amber-900",
+  partial: "bg-sky-100 text-sky-900",
+  overdue: "bg-red-100 text-red-900",
+  partial_overdue: "bg-red-100 text-red-900",
+};
+
+export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {
+  if (status === "none") return <span className="text-muted">—</span>;
+  return (
+    <span
+      className={`rounded px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap ${PAYMENT_TONE[status]}`}
+    >
+      {t(`payments.status.${status}`)}
+    </span>
+  );
+}
+
 /** Purchase details; printed, it is the purchase invoice (D01 §5.5). */
 export async function ViewPurchasePage(props: { id: string; saved?: string }) {
   const ctx = await requireStaff();
   if (!canViewPurchases(ctx)) return <Forbidden />;
   const p = await loadPurchase(ctx, props.id);
+  const pay = await purchasePayments(ctx, p.id);
+  const mayPay = canPaySuppliers(ctx) && p.status === "received";
   const mayChange = canManagePurchases(ctx) && p.status === "ordered";
   const notices: Record<string, MessageKey> = {
     created: "purchases.created",
@@ -197,6 +227,11 @@ export async function ViewPurchasePage(props: { id: string; saved?: string }) {
     ["purchases.col.date", formatDisplayDate(p.purchaseDate)],
     ["purchases.col.status", <StatusBadge key="s" status={p.status} />],
     ["purchases.view.payTerm", payTermText(p.payTermValue, p.payTermUnit)],
+    ["payments.dueDate", p.dueDate ? formatDisplayDate(p.dueDate) : null],
+    [
+      "purchases.col.paymentStatus",
+      p.status === "received" ? <PaymentStatusBadge key="ps" status={pay.paymentStatus} /> : null,
+    ],
     ["purchases.view.addedBy", p.addedBy],
     [
       "purchases.view.receivedOn",
@@ -379,7 +414,114 @@ export async function ViewPurchasePage(props: { id: string; saved?: string }) {
           >
             {formatTaka(p.total)}
           </dd>
+          {p.status === "received" && (
+            <>
+              <dt className="text-muted">{t("payments.paid")}</dt>
+              <dd data-total="paid" className="text-right">
+                {formatTaka(pay.paid)}
+              </dd>
+              <dt className="font-semibold">{t("payments.due")}</dt>
+              <dd data-total="due" className="text-right font-semibold">
+                {formatTaka(pay.due)}
+              </dd>
+            </>
+          )}
         </dl>
+      </section>
+      <section
+        aria-labelledby="purchase-payments"
+        className="rounded-xl border border-line bg-white p-4 shadow-sm sm:p-6 print:border-0 print:p-0 print:shadow-none"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="purchase-payments" className="text-lg font-semibold text-navy">
+            {t("payments.title")}
+          </h2>
+          {mayPay && pay.due > 0 && (
+            <div className="print:hidden">
+              <PaymentDialog
+                endpoint={`/api/v1/purchases/${p.id}/payments`}
+                name={p.referenceNo}
+                kind="purchase"
+                due={pay.due}
+                today={formatDisplayDate(businessDate(new Date()))}
+              />
+            </div>
+          )}
+        </div>
+        {pay.payments.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">
+            {t(p.status === "received" ? "payments.none" : "payments.notReceived")}
+          </p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table id="purchase-payments-table" className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-line text-left">
+                  <th scope="col" className={th}>
+                    {t("payments.col.paidOn")}
+                  </th>
+                  <th scope="col" className={th}>
+                    {t("payments.col.method")}
+                  </th>
+                  <th scope="col" className={`${th} hidden md:table-cell print:table-cell`}>
+                    {t("payments.col.reference")}
+                  </th>
+                  <th scope="col" className={`${th} hidden md:table-cell print:table-cell`}>
+                    {t("payments.col.note")}
+                  </th>
+                  <th scope="col" className={`${th} hidden lg:table-cell print:hidden`}>
+                    {t("payments.col.addedBy")}
+                  </th>
+                  <th scope="col" className={`${th} text-right`}>
+                    {t("payments.col.amount")}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {pay.payments.map((r) => (
+                  <tr key={r.id} className="border-b border-line/70">
+                    <td className={`${td} tabular-nums whitespace-nowrap`}>
+                      {formatDisplayDate(r.paidOn)}
+                    </td>
+                    <td className={td}>
+                      {t(`payments.method.${r.method}`)}
+                      {(r.reversesId || r.reversed) && (
+                        <span className="mt-0.5 block w-fit rounded bg-slate-200 px-1.5 py-0.5 text-xs font-semibold text-slate-700 sm:mt-0 sm:ml-2 sm:inline">
+                          {t(r.reversesId ? "payments.reversal" : "payments.reversed")}
+                        </span>
+                      )}
+                      <span className="block text-xs break-words text-muted md:hidden print:hidden">
+                        {[r.reference, r.note].filter(Boolean).join(" · ")}
+                      </span>
+                    </td>
+                    <td className={`${td} hidden break-words md:table-cell print:table-cell`}>
+                      {r.reference}
+                    </td>
+                    <td className={`${td} hidden break-words md:table-cell print:table-cell`}>
+                      {r.note}
+                    </td>
+                    <td className={`${td} hidden lg:table-cell print:hidden`}>{r.addedBy}</td>
+                    <td
+                      data-col="amount"
+                      className={`${td} text-right tabular-nums whitespace-nowrap`}
+                    >
+                      <span data-amount>{formatTaka(r.amount)}</span>
+                      {mayPay && !r.reversesId && !r.reversed && (
+                        <span className="mt-1.5 block print:hidden">
+                          <ReversePaymentButton
+                            id={r.id}
+                            amount={r.amount}
+                            paidOn={formatDisplayDate(r.paidOn)}
+                          />
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
       <p className="hidden text-center text-xs print:block">{t("app.attribution")}</p>
     </div>

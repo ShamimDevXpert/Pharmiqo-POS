@@ -1,12 +1,22 @@
 import { addedOn } from "@/lib/contacts";
 import { formatDisplayDate } from "@/lib/dates";
 import { formatTaka } from "@/lib/money";
+import type { PaymentStatus } from "@/lib/payments";
 import { PurchaseListQuery } from "@/lib/validation/purchases";
 import { listPurchases } from "@/server/domain/purchases";
 import { apiRoute } from "@/server/http/api";
 import { exportFormat, exportResponse } from "@/server/http/export";
 
 export const dynamic = "force-dynamic";
+
+const STATUS: Record<PaymentStatus, string | null> = {
+  none: null,
+  paid: "Paid",
+  due: "Due",
+  partial: "Partial",
+  overdue: "Overdue",
+  partial_overdue: "Partially paid, overdue",
+};
 
 /** GET /api/v1/purchases/export?format=csv|xlsx — same filters and sort as the list, all pages. */
 export const GET = apiRoute({ permission: "purchases.view" }, async ({ request, ctx }) => {
@@ -28,6 +38,10 @@ export const GET = apiRoute({ permission: "purchases.view" }, async ({ request, 
       "Subtotal",
       "Discount",
       "Grand Total",
+      "Paid",
+      "Payment Due",
+      "Payment Status",
+      "Due Date",
       "Added By",
       "Added On",
     ],
@@ -40,6 +54,10 @@ export const GET = apiRoute({ permission: "purchases.view" }, async ({ request, 
       money(p.subtotal),
       money(p.discountAmount),
       money(p.total),
+      money(p.paid),
+      money(p.due),
+      STATUS[p.paymentStatus],
+      p.dueDate ? formatDisplayDate(p.dueDate) : null,
       p.addedBy,
       addedOn(p.createdAt),
     ]),

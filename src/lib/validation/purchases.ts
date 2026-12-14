@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isValidIsoDate, parseDisplayDate } from "@/lib/dates";
 import { parseTaka } from "@/lib/money";
+import { PAYMENT_METHODS } from "@/lib/payments";
 import { parsePercentBp } from "@/lib/percent";
 import { MAX_PURCHASE_LINES, MAX_PURCHASE_SUBTOTAL, MAX_PURCHASE_UNIT_COST } from "@/lib/purchases";
 import { MAX_LINE_QUANTITY } from "@/lib/stock";
@@ -132,12 +133,41 @@ export const PurchaseInput = z
       .max(500, "At most 500 characters")
       .optional()
       .transform((v) => (v ? v : null)),
+    /** Money paid to the supplier now; only with status Received. Blank amount = none. */
+    payment: z
+      .object({
+        amount: z.string().trim().max(20).optional().default(""),
+        method: z.enum(PAYMENT_METHODS, "Choose a payment method").optional().default("cash"),
+      })
+      .optional()
+      .transform((v, ctx) => {
+        if (!v || !v.amount) return null;
+        try {
+          const amount = parseTaka(v.amount);
+          if (amount < 0 || amount > MAX_PURCHASE_SUBTOTAL) throw new RangeError();
+          return amount === 0 ? null : { amount, method: v.method };
+        } catch {
+          ctx.addIssue({
+            code: "custom",
+            path: ["amount"],
+            message: "Enter an amount of 0 or more, at most 2 decimals",
+          });
+          return z.NEVER;
+        }
+      }),
     lines: z
       .array(PurchaseLine)
       .min(1, "Add at least one product")
       .max(MAX_PURCHASE_LINES, `At most ${MAX_PURCHASE_LINES} lines per purchase`),
   })
   .superRefine((v, ctx) => {
+    if (v.payment && v.status !== "received") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["payment", "amount"],
+        message: "A payment can be recorded only when the purchase is Received",
+      });
+    }
     if ((v.payTermValue === null) !== (v.payTermUnit === null)) {
       ctx.addIssue({
         code: "custom",
@@ -186,6 +216,11 @@ export const PurchaseListQuery = z.object({
   branch: idOrAll("Invalid business location"),
   supplier: idOrAll("Invalid supplier"),
   status: z.enum(["all", "ordered", "received"]).optional().default("all"),
+  /** Payment status; "unpaid" = anything still owed. */
+  payment: z
+    .enum(["all", "unpaid", "paid", "due", "partial", "overdue", "partial_overdue"])
+    .optional()
+    .default("all"),
   from: filterDate,
   to: filterDate,
   page: z.coerce.number().int().min(1).max(100000).optional().default(1),
@@ -196,7 +231,7 @@ export const PurchaseListQuery = z.object({
     .optional()
     .default(25),
   sort: z
-    .enum(["date", "reference", "location", "supplier", "status", "total", "added"])
+    .enum(["date", "reference", "location", "supplier", "status", "total", "due", "added"])
     .optional()
     .default("date"),
   dir: z.enum(["asc", "desc"]).optional().default("desc"),

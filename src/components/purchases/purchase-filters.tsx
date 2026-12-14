@@ -28,7 +28,10 @@ export function PurchaseFilters(props: {
         <Filter aria-hidden className="size-4" />
         {t("contacts.filters")}
       </h2>
-      <form action="/purchases" className="mt-3 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-6">
+      <form
+        action="/purchases"
+        className="mt-3 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7"
+      >
         <input type="hidden" name="pageSize" value={q.pageSize} />
         {q.q && <input type="hidden" name="q" value={q.q} />}
         <div>
@@ -65,6 +68,21 @@ export function PurchaseFilters(props: {
             <option value="all">{t("contacts.filter.all")}</option>
             <option value="ordered">{t("purchases.status.ordered")}</option>
             <option value="received">{t("purchases.status.received")}</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="uf-payment" className={labelCls}>
+            {t("purchases.filter.payment")}
+          </label>
+          <select id="uf-payment" name="payment" defaultValue={q.payment} className={selectCls}>
+            <option value="all">{t("contacts.filter.all")}</option>
+            {(["unpaid", "paid", "due", "partial", "overdue", "partial_overdue"] as const).map(
+              (s) => (
+                <option key={s} value={s}>
+                  {t(`payments.status.${s}`)}
+                </option>
+              ),
+            )}
           </select>
         </div>
         <div>
@@ -116,6 +134,7 @@ export function PurchaseFilterCarry({ q }: { q: PurchaseListQuery }) {
     <>
       <input type="hidden" name="pageSize" value={q.pageSize} />
       {q.status !== "all" && <input type="hidden" name="status" value={q.status} />}
+      {q.payment !== "all" && <input type="hidden" name="payment" value={q.payment} />}
       {q.branch && <input type="hidden" name="branch" value={q.branch} />}
       {q.supplier && <input type="hidden" name="supplier" value={q.supplier} />}
       {q.from && <input type="hidden" name="from" value={q.from} />}

@@ -351,7 +351,7 @@ describe("purchases (M04.02)", () => {
       .where(eq(role.organizationId, orgA));
     const of = (name: string) =>
       rows.filter((r) => r.role === name && r.permission.startsWith("purchases.")).length;
-    expect(of("Manager")).toBe(2);
+    expect(of("Manager")).toBe(3);
     expect(of("Cashier")).toBe(0);
   });
 
@@ -1020,10 +1020,10 @@ describe("purchases (M04.02)", () => {
     const rows = (await csv.text()).replace(/^﻿/, "").trim().split(/\r?\n/);
     expect(rows).toHaveLength(5);
     expect(rows[0]).toBe(
-      "Date,Reference No,Location,Supplier,Purchase Status,Subtotal,Discount,Grand Total,Added By,Added On",
+      "Date,Reference No,Location,Supplier,Purchase Status,Subtotal,Discount,Grand Total,Paid,Payment Due,Payment Status,Due Date,Added By,Added On",
     );
     expect(rows[1]).toBe(
-      `${d}-${m}-${y},INV-7781,Main,Popular Pharma,Received,280.00,28.00,252.00,manager_a,${d}-${m}-${y}`,
+      `${d}-${m}-${y},INV-7781,Main,Popular Pharma,Received,280.00,28.00,252.00,0.00,252.00,Due,,manager_a,${d}-${m}-${y}`,
     );
     const xlsx = await exportPurchases(
       req("GET", "/api/v1/purchases/export?format=xlsx", { who: "owner_a" }),
