@@ -1,0 +1,40 @@
+# ERD (proposed, M00) — evolves per module; migrations are the source of truth
+
+```mermaid
+erDiagram
+  organization ||--o{ branch : has
+  organization ||--o{ membership : has
+  user ||--o{ membership : holds
+  role ||--o{ membership : grants
+  role ||--o{ role_permission : has
+  membership ||--o{ membership_branch : "scoped to"
+  branch ||--o{ membership_branch : ""
+  user ||--o{ session : has
+  organization ||--o{ audit_event : logs
+  organization ||--o{ supplier : has
+  organization ||--o{ customer : has
+  organization ||--o{ agent : has
+  organization ||--o{ product : has
+  product ||--o{ product_unit : "pack sizes"
+  product ||--o{ barcode : has
+  product ||--o{ branch_price : priced
+  purchase ||--o{ purchase_line : has
+  purchase_line ||--|| lot : creates
+  lot ||--o{ stock_movement : moves
+  branch ||--o{ stock_balance : holds
+  register ||--o{ shift : opens
+  shift ||--o{ sale : records
+  sale ||--o{ sale_line : has
+  sale_line ||--o{ sale_allocation : "lot allocation"
+  sale ||--o{ payment : tendered
+  sale ||--o{ sale_return : reversed
+  shift ||--o{ cash_movement : has
+  transfer ||--o{ transfer_line : has
+  adjustment ||--o{ adjustment_line : has
+  expense }o--|| expense_category : in
+```
+
+Invariants: money = bigint poisha; quantity = bigint base units; `stock_movement` is the
+authoritative ledger (append-only), `stock_balance` is a cache reconciled against it;
+`sale` has unique `(organization_id, idempotency_key)` and unique `(branch_id, invoice_no)`;
+posted documents are immutable; reversals are linked compensating rows.
