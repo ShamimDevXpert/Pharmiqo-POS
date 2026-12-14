@@ -188,6 +188,22 @@ describe("createStaff", () => {
     expect(orgs.length).toBeGreaterThanOrEqual(2);
   });
 
+  it.each(["ab", "has-dash", "has space", "x".repeat(33)])(
+    "rejects invalid username %j before creating anything",
+    async (uname) => {
+      await expect(
+        createStaff({
+          organizationId: orgId,
+          name: "Bad",
+          email: `bad${uname.length}@example.test`,
+          username: uname,
+          password: "Bad-123456",
+          roleName: "Cashier",
+        }),
+      ).rejects.toThrow(/Username must be/);
+    },
+  );
+
   it("rejects a duplicate username", async () => {
     await expect(
       createStaff({

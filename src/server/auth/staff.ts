@@ -4,6 +4,9 @@ import { getAuth } from "@/server/auth/auth";
 import { getDb } from "@/server/db/client";
 import { auditEvent, membership, membershipBranch, role, user } from "@/server/db/schema";
 
+/** Same rule Better Auth's username plugin applies at sign-in (letters, digits, _ and .). */
+export const USERNAME_PATTERN = /^[A-Za-z0-9_.]{3,32}$/;
+
 export type NewStaff = {
   organizationId: string;
   name: string;
@@ -37,6 +40,9 @@ export async function createStaff(input: NewStaff) {
     );
   if (!r) throw new Error(`Role "${input.roleName}" not found`);
   if (input.password.length < 8) throw new Error("Password must be at least 8 characters");
+  if (!USERNAME_PATTERN.test(input.username)) {
+    throw new Error("Username must be 3–32 letters, digits, dots or underscores");
+  }
 
   const created = await ctx.internalAdapter.createUser(
     {
