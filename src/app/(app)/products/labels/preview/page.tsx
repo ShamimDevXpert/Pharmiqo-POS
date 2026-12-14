@@ -8,6 +8,7 @@ import { barcodeModules, barRuns, symbolWidth } from "@/lib/barcode-bars";
 import { t } from "@/lib/i18n";
 import {
   barcodeFit,
+  labelBatchLine,
   LABEL_LAYOUTS,
   labelRequestQuery,
   pagesNeeded,
@@ -16,7 +17,7 @@ import {
 import { formatTaka } from "@/lib/money";
 import { productLabel } from "@/lib/products";
 import { requireStaff } from "@/server/auth/page-guard";
-import { canViewProducts, productsForLabels } from "@/server/domain/products";
+import { batchesForLabels, canViewProducts, productsForLabels } from "@/server/domain/products";
 
 export const metadata: Metadata = { title: "Label preview" };
 export const dynamic = "force-dynamic";
@@ -36,29 +37,46 @@ export default async function LabelPreviewPage(props: {
   );
   const { request, problems } = parseLabelRequest(flat);
   const layout = LABEL_LAYOUTS[request.layout];
-  const products = await productsForLabels(
-    ctx,
-    request.items.map((i) => i.id),
-  );
-  const quantity = new Map(request.items.map((i) => [i.id, i.quantity]));
+  const [products, batches] = await Promise.all([
+    productsForLabels(ctx, [...new Set(request.items.map((i) => i.id))]),
+    batchesForLabels(
+      ctx,
+      request.items.flatMap((i) => i.batchId ?? []),
+    ),
+  ]);
+  const productById = new Map(products.map((p) => [p.id, p]));
+  const batchById = new Map(batches.map((b) => [b.id, b]));
 
   const arts: LabelArt[] = [];
-  const dense: string[] = [];
-  const unencodable: string[] = [];
-  for (const p of products) {
+  const dense = new Set<string>();
+  const unencodable = new Set<string>();
+  let skipped = false;
+  let batchGone = false;
+  for (const item of request.items) {
+    const p = productById.get(item.id);
+    if (!p) {
+      skipped = true;
+      continue;
+    }
     const name = productLabel(p);
     let modules: string;
     try {
       modules = barcodeModules(p.barcodeType, p.sku);
     } catch {
-      unencodable.push(name);
+      unencodable.add(name);
       continue;
     }
+    // A batch must be this product's own (D54); otherwise the labels print without it.
+    const found = item.batchId ? batchById.get(item.batchId) : undefined;
+    const batch = found?.productId === p.id ? found : undefined;
+    if (item.batchId && !batch) batchGone = true;
     const widthModules = symbolWidth(modules);
     const fit = barcodeFit(layout, widthModules);
-    if (fit.tooDense) dense.push(name);
+    if (fit.tooDense) dense.add(name);
     arts.push({
       id: p.id,
+      batchId: batch?.id,
+      batchLine: labelBatchLine(request.fields, batch),
       name,
       sku: p.sku,
       price: formatTaka(p.sellingPrice),
@@ -67,10 +85,17 @@ export default async function LabelPreviewPage(props: {
         .join(""),
       widthModules,
       widthMm: fit.widthMm,
-      quantity: quantity.get(p.id) ?? 0,
+      quantity: item.quantity,
     });
   }
-  const kept = { ...request, items: arts.map((a) => ({ id: a.id, quantity: a.quantity })) };
+  const kept = {
+    ...request,
+    items: arts.map((a) => ({
+      id: a.id,
+      quantity: a.quantity,
+      ...(a.batchId ? { batchId: a.batchId } : {}),
+    })),
+  };
   const total = arts.reduce((n, a) => n + a.quantity, 0);
   const pages = pagesNeeded(layout, total, request.start);
   const query = labelRequestQuery(kept);
@@ -119,20 +144,25 @@ export default async function LabelPreviewPage(props: {
             {total > 0 && <PrintButton />}
           </div>
         </div>
-        {(problems.length > 0 || products.length < request.items.length) && (
+        {(problems.length > 0 || skipped) && (
           <p role="status" className={warn}>
-            {products.length < request.items.length && `${t("labels.preview.skipped")} `}
+            {skipped && `${t("labels.preview.skipped")} `}
             {problems.length > 0 && t("labels.preview.adjusted")}
           </p>
         )}
-        {unencodable.length > 0 && (
+        {batchGone && (
           <p role="status" className={warn}>
-            {t("labels.preview.unencodable", { names: unencodable.join(", ") })}
+            {t("labels.preview.batchGone")}
           </p>
         )}
-        {dense.length > 0 && (
+        {unencodable.size > 0 && (
           <p role="status" className={warn}>
-            {t("labels.preview.dense", { names: dense.join(", ") })}
+            {t("labels.preview.unencodable", { names: [...unencodable].join(", ") })}
+          </p>
+        )}
+        {dense.size > 0 && (
+          <p role="status" className={warn}>
+            {t("labels.preview.dense", { names: [...dense].join(", ") })}
           </p>
         )}
         {total > 0 ? (

@@ -114,7 +114,7 @@ Reading needs `products.view` or `catalog.manage`; writing needs `catalog.manage
 
 `GET /api/v1/products/search?q=&limit=` (`products.view` or `catalog.manage`; `q` 1–100 characters, `limit` 1–20, default 10) → `{items: [{id, name, genericName, strength, sku, barcodeType, unitShortName, sellingPrice, exact}]}`. Active products of the caller's organization only; every word of `q` must appear in the name, generic name, strength, SKU or a barcode. A product whose SKU or barcode equals `q` (any case) comes first with `exact: true`. The purchase price is never returned. Errors: `422 VALIDATION`.
 
-Print Labels has no write API: `/products/labels` builds a request in the URL (`items=<id>:<n>,…`, `layout`, `show`, `start`) and `/products/labels/preview` renders it. Limits: 500 labels per product, 1000 labels and 50 products per print.
+Print Labels has no write API: `/products/labels` builds a request in the URL (`items=<id>:<n>,…`, `layout`, `show`, `start`) and `/products/labels/preview` renders it. Since M04.06 an item can name a batch (`items=<id>:<n>:<batchId>`, one row per product and batch) and `show` also takes `expiry` and `lot`; a batch that is not the product's own is ignored. Limits: 500 labels per row, 1000 labels and 50 rows per print.
 
 ## Stock (M04.01)
 

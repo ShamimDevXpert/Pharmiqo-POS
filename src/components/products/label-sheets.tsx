@@ -2,8 +2,12 @@ import { t } from "@/lib/i18n";
 import { LABEL_PAD_X, LABEL_PAD_Y, perPage, type LabelField, type LabelLayout } from "@/lib/labels";
 
 export type LabelArt = {
-  /** Product id: one entry per product, repeated `quantity` times on the sheets. */
+  /** Product id: one entry per row, repeated `quantity` times on the sheets. */
   id: string;
+  /** The row's batch, when its expiry date and lot may be printed (D54). */
+  batchId?: string;
+  /** "EXP 03-01-2027 · LOT A12", or empty. */
+  batchLine: string;
   name: string;
   sku: string;
   /** Formatted selling price, e.g. "৳12.00". */
@@ -53,13 +57,14 @@ function Label(props: { art: LabelArt; fields: LabelField[]; business: string })
           {art.name}
         </div>
       )}
+      {/* Never squeezed away by the text lines: bars under 5 mm are hard to aim a scanner at. */}
       <svg
         role="img"
         aria-label={t("labels.barcodeOf", { sku: art.sku })}
         viewBox={`0 0 ${art.widthModules} 10`}
         preserveAspectRatio="none"
         shapeRendering="crispEdges"
-        style={{ width: mm(art.widthMm), flex: "1 1 0", minHeight: 0, display: "block" }}
+        style={{ width: mm(art.widthMm), flex: "1 1 0", minHeight: "5mm", display: "block" }}
       >
         <path d={art.path} fill="#000" />
       </svg>
@@ -70,6 +75,11 @@ function Label(props: { art: LabelArt; fields: LabelField[]; business: string })
           className="tabular"
         >
           {art.sku}
+        </div>
+      )}
+      {art.batchLine && (
+        <div data-part="batch" style={{ ...oneLine, fontSize: "0.85em", fontWeight: 600 }}>
+          {art.batchLine}
         </div>
       )}
       {fields.includes("price") && (

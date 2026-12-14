@@ -423,6 +423,20 @@ export const en = {
   "labels.show.price": "Selling price",
   "labels.show.business": "Business name",
   "labels.show.sku": "SKU under the barcode",
+  "labels.show.expiry": "Expiry date of the chosen batch",
+  "labels.show.lot": "Lot number of the chosen batch",
+  "labels.batch.of": "Batch for {name}",
+  "labels.batch.none": "No expiry date or lot",
+  "labels.batch.lot": "LOT {lot}",
+  "labels.batch.noLot": "No lot",
+  "labels.batch.exp": "EXP {date}",
+  "labels.batch.noExp": "No expiry",
+  "labels.batch.left": "{n} {unit} left",
+  "labels.batch.another": "Add another batch of {name}",
+  "labels.batch.anotherShort": "Another batch",
+  "labels.preview.batchGone":
+    "A batch named in this request was not found for its product. Those labels print without expiry date and lot.",
+  "purchases.view.printLabels": "Print labels",
   "labels.layout.heading": "Sticker setting",
   "labels.layout.label": "Sticker size",
   "labels.layout.roll-38x25": "Roll, 38 × 25 mm",
@@ -438,7 +452,7 @@ export const en = {
   "labels.preview": "Preview",
   "labels.err.count": "Enter a whole number from 1 to 500",
   "labels.err.total": "At most 1000 labels in one print. Reduce the numbers.",
-  "labels.err.products": "At most 50 products in one print.",
+  "labels.err.products": "At most 50 rows in one print.",
   "labels.err.none": "Add at least one product.",
   "labels.preview.title": "Label preview",
   "labels.preview.change": "Change labels",
@@ -447,7 +461,7 @@ export const en = {
   "labels.preview.skipped":
     "Some products were left out because they are inactive or no longer exist.",
   "labels.preview.adjusted":
-    "The request was adjusted to the limits: 500 per product, 1000 labels and 50 products in one print.",
+    "The request was adjusted to the limits: 500 labels per row, 1000 labels and 50 rows in one print.",
   "labels.preview.dense":
     "Too long to scan reliably on this sticker: {names}. Choose a wider sticker.",
   "labels.preview.unencodable":

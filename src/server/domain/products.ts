@@ -6,6 +6,7 @@ import {
   desc,
   eq,
   exists,
+  gt,
   ilike,
   inArray,
   isNull,
@@ -26,11 +27,13 @@ import { AuthError, type StaffContext } from "@/server/auth/context";
 import { getDb } from "@/server/db/client";
 import {
   auditEvent,
+  batch,
   brand,
   category,
   product,
   productBarcode,
   productPack,
+  stockBalance,
   unit,
 } from "@/server/db/schema";
 import { DomainError } from "@/server/domain/errors";
@@ -856,4 +859,59 @@ export async function productsForLabels(ctx: StaffContext, ids: string[]): Promi
   );
   const byId = new Map(rows.map((r) => [r.id, { ...r, exact: false }]));
   return ids.flatMap((id) => byId.get(id) ?? []);
+}
+
+export type LabelBatch = {
+  id: string;
+  productId: string;
+  lotNumber: string | null;
+  expiryDate: string | null;
+  /** Stock units at the caller's locations; 0 when the caller may not see stock. */
+  quantity: number;
+};
+
+const labelBatchColumns = {
+  id: batch.id,
+  productId: batch.productId,
+  lotNumber: batch.lotNumber,
+  expiryDate: batch.expiryDate,
+};
+
+/** Batches of this organization among `ids` (D54): what a label link may name. */
+export async function batchesForLabels(ctx: StaffContext, ids: string[]): Promise<LabelBatch[]> {
+  requireView(ctx);
+  if (!ids.length) return [];
+  const rows = await getDb()
+    .select(labelBatchColumns)
+    .from(batch)
+    .where(and(eq(batch.organizationId, ctx.organization.id), inArray(batch.id, ids)));
+  return rows.map((r) => ({ ...r, quantity: 0 }));
+}
+
+/**
+ * Batches a label row can choose from: those holding stock at the caller's locations, first to
+ * expire first. Empty without `stock.view`.
+ */
+export async function labelBatchOptions(
+  ctx: StaffContext,
+  productIds: string[],
+): Promise<LabelBatch[]> {
+  requireView(ctx);
+  const branchIds = ctx.branches.map((b) => b.id);
+  if (!productIds.length || !branchIds.length || !canViewStock(ctx)) return [];
+  const quantity = sql<number>`sum(${stockBalance.quantity})::int`;
+  return getDb()
+    .select({ ...labelBatchColumns, quantity })
+    .from(stockBalance)
+    .innerJoin(batch, eq(batch.id, stockBalance.batchId))
+    .where(
+      and(
+        eq(stockBalance.organizationId, ctx.organization.id),
+        inArray(stockBalance.productId, productIds),
+        inArray(stockBalance.branchId, branchIds),
+        gt(stockBalance.quantity, 0),
+      ),
+    )
+    .groupBy(batch.id)
+    .orderBy(sql`${batch.expiryDate} asc nulls last`, asc(batch.createdAt), asc(batch.id));
 }

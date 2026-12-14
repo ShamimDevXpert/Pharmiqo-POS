@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, Search, Trash2 } from "lucide-react";
+import { Eye, Plus, Search, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
@@ -21,7 +21,27 @@ import { formatTaka } from "@/lib/money";
 import { productLabel } from "@/lib/products";
 import type { ProductHit } from "@/server/domain/products";
 
-type Row = { product: ProductHit; quantity: string };
+/** A batch a row can print the expiry date and lot of (D54). */
+export type BatchOption = {
+  id: string;
+  lotNumber: string | null;
+  expiryDate: string | null;
+  quantity: number;
+};
+export type LabelRow = { product: ProductHit; batchId: string; quantity: string };
+type Row = LabelRow & { key: number };
+
+const displayDate = (iso: string) => iso.split("-").reverse().join("-");
+/** "LOT A12 · EXP 03-01-2027 · 15 left" */
+function batchText(b: BatchOption, unit: string): string {
+  return [
+    b.lotNumber ? t("labels.batch.lot", { lot: b.lotNumber }) : t("labels.batch.noLot"),
+    b.expiryDate
+      ? t("labels.batch.exp", { date: displayDate(b.expiryDate) })
+      : t("labels.batch.noExp"),
+    ...(b.quantity > 0 ? [t("labels.batch.left", { n: String(b.quantity), unit })] : []),
+  ].join(" · ");
+}
 
 const wholeIn = (v: string, min: number, max: number): number | null => {
   const s = v.trim();
@@ -37,14 +57,19 @@ const field =
 
 /** Print Labels: pick products (by search or scan), numbers, what to show and the sticker. */
 export function LabelPicker(props: {
-  initialRows: Row[];
+  initialRows: LabelRow[];
+  /** Batch choices per product id; empty when the user may not see stock. */
+  initialBatches: Record<string, BatchOption[]>;
+  canBatch: boolean;
   initialLayout: LabelLayoutId;
   initialFields: LabelField[];
   initialStart: number;
 }) {
   const router = useRouter();
   const uid = useId();
-  const [rows, setRows] = useState<Row[]>(props.initialRows);
+  const nextKey = useRef(props.initialRows.length);
+  const [rows, setRows] = useState<Row[]>(() => props.initialRows.map((r, key) => ({ ...r, key })));
+  const [batches, setBatches] = useState(props.initialBatches);
   const [layoutId, setLayoutId] = useState<LabelLayoutId>(props.initialLayout);
   const [fields, setFields] = useState<LabelField[]>(props.initialFields);
   const [start, setStart] = useState(String(props.initialStart));
@@ -63,21 +88,71 @@ export function LabelPicker(props: {
     rows.length === 0 ? t("labels.err.none") : total > MAX_LABELS ? t("labels.err.total") : null;
   const valid = !formError && counts.every((c) => c !== null) && startN !== null;
 
+  /** Batches with stock at the user's locations, first to expire first. */
+  async function loadBatches(productId: string) {
+    if (!props.canBatch || batches[productId]) return;
+    try {
+      const res = await fetch(`/api/v1/products/${productId}/stock`);
+      if (!res.ok) return;
+      const { batches: list } = (await res.json()) as { batches: BatchOption[] };
+      // The same batch can lie at two locations: one choice, with the stock of both.
+      const byId = new Map<string, BatchOption>();
+      for (const b of list) {
+        const seen = byId.get(b.id);
+        byId.set(b.id, {
+          id: b.id,
+          lotNumber: b.lotNumber,
+          expiryDate: b.expiryDate,
+          quantity: (seen?.quantity ?? 0) + b.quantity,
+        });
+      }
+      setBatches((prev) => ({ ...prev, [productId]: [...byId.values()] }));
+    } catch {
+      // Without the list the row simply prints no expiry date.
+    }
+  }
+
+  /** Batches of the row's product that no other row uses. */
+  const freeBatches = (row: Row) =>
+    (batches[row.product.id] ?? []).filter(
+      (b) => !rows.some((r) => r.key !== row.key && r.batchId === b.id),
+    );
+
+  function addBatchRow(row: Row) {
+    const free = freeBatches(row).filter((b) => b.id !== row.batchId);
+    if (!free.length) return;
+    if (rows.length >= MAX_LABEL_PRODUCTS) {
+      setStatus(t("labels.err.products"));
+      return;
+    }
+    const added: Row = {
+      key: nextKey.current++,
+      product: row.product,
+      batchId: free[0]!.id,
+      quantity: "1",
+    };
+    setRows((prev) => {
+      // Directly under the product's last row.
+      const last = prev.findLastIndex((r) => r.product.id === row.product.id);
+      return [...prev.slice(0, last + 1), added, ...prev.slice(last + 1)];
+    });
+  }
+
   function add(p: ProductHit) {
     const existing = rows.find((r) => r.product.id === p.id);
     if (!existing && rows.length >= MAX_LABEL_PRODUCTS) {
       setStatus(t("labels.err.products"));
       return;
     }
+    const key = existing ? existing.key : nextKey.current++;
     setRows((prev) =>
       existing
         ? prev.map((r) =>
-            r.product.id === p.id
-              ? { ...r, quantity: String((wholeIn(r.quantity, 0, 9999) ?? 0) + 1) }
-              : r,
+            r.key === key ? { ...r, quantity: String((wholeIn(r.quantity, 0, 9999) ?? 0) + 1) } : r,
           )
-        : [...prev, { product: p, quantity: "1" }],
+        : [...prev, { key, product: p, batchId: "", quantity: "1" }],
     );
+    void loadBatches(p.id);
     seq.current++; // drop any search still in flight
     setTerm("");
     setResults(null);
@@ -127,12 +202,16 @@ export function LabelPicker(props: {
     setSubmitted(true);
     if (!valid) {
       const bad = counts.findIndex((c) => c === null);
-      const id = bad >= 0 ? `${uid}-n-${rows[bad]!.product.id}` : `${uid}-start`;
+      const id = bad >= 0 ? `${uid}-n-${rows[bad]!.key}` : `${uid}-start`;
       document.getElementById(id)?.focus();
       return;
     }
     const query = labelRequestQuery({
-      items: rows.map((r, i) => ({ id: r.product.id, quantity: counts[i]! })),
+      items: rows.map((r, i) => ({
+        id: r.product.id,
+        quantity: counts[i]!,
+        ...(r.batchId ? { batchId: r.batchId } : {}),
+      })),
       layout: layoutId,
       fields,
       start: startN!,
@@ -249,14 +328,56 @@ export function LabelPicker(props: {
                 {rows.map((r, i) => {
                   const name = productLabel(r.product);
                   const bad = submitted && counts[i] === null;
-                  const inputId = `${uid}-n-${r.product.id}`;
+                  const inputId = `${uid}-n-${r.key}`;
+                  const options = batches[r.product.id] ?? [];
+                  const free = freeBatches(r);
+                  const chosen = options.find((b) => b.id === r.batchId);
+                  // Two rows of one product are told apart by their batch.
+                  const rowName = chosen
+                    ? `${name}, ${batchText({ ...chosen, quantity: 0 }, r.product.unitShortName)}`
+                    : name;
                   return (
-                    <tr key={r.product.id} className="border-b border-line/70 odd:bg-slate-50/60">
+                    <tr key={r.key} className="border-b border-line/70 odd:bg-slate-50/60">
                       <td data-col="name" className="px-1.5 py-2.5 align-top sm:px-3">
                         <span className="font-medium">{name}</span>
                         <span className="block text-xs text-muted tabular-nums sm:hidden">
                           {r.product.sku} · {formatTaka(r.product.sellingPrice)}
                         </span>
+                        {options.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            <select
+                              aria-label={t("labels.batch.of", { name })}
+                              value={r.batchId}
+                              onChange={(e) =>
+                                setRows((prev) =>
+                                  prev.map((x) =>
+                                    x.key === r.key ? { ...x, batchId: e.target.value } : x,
+                                  ),
+                                )
+                              }
+                              className={`${field} w-36 text-xs sm:w-72`}
+                            >
+                              <option value="">{t("labels.batch.none")}</option>
+                              {options.map((b) => (
+                                <option key={b.id} value={b.id} disabled={!free.includes(b)}>
+                                  {batchText(b, r.product.unitShortName)}
+                                </option>
+                              ))}
+                            </select>
+                            {free.some((b) => b.id !== r.batchId) &&
+                              rows.findLast((x) => x.product.id === r.product.id) === r && (
+                                <button
+                                  type="button"
+                                  onClick={() => addBatchRow(r)}
+                                  aria-label={t("labels.batch.another", { name })}
+                                  className="flex h-9 items-center gap-1 rounded-md border border-line bg-white px-2 text-xs hover:bg-slate-50"
+                                >
+                                  <Plus aria-hidden className="size-3.5" />
+                                  {t("labels.batch.anotherShort")}
+                                </button>
+                              )}
+                          </div>
+                        )}
                       </td>
                       <td className="hidden px-3 py-2.5 align-top whitespace-nowrap tabular-nums sm:table-cell">
                         {r.product.sku}
@@ -267,7 +388,7 @@ export function LabelPicker(props: {
                       <td className="px-1.5 py-2 text-right align-top sm:px-3">
                         <input
                           id={inputId}
-                          aria-label={t("labels.countOf", { name })}
+                          aria-label={t("labels.countOf", { name: rowName })}
                           aria-invalid={bad ? true : undefined}
                           aria-describedby={bad ? `${inputId}-err` : undefined}
                           inputMode="numeric"
@@ -277,9 +398,7 @@ export function LabelPicker(props: {
                           onChange={(e) =>
                             setRows((prev) =>
                               prev.map((x) =>
-                                x.product.id === r.product.id
-                                  ? { ...x, quantity: e.target.value }
-                                  : x,
+                                x.key === r.key ? { ...x, quantity: e.target.value } : x,
                               ),
                             )
                           }
@@ -294,10 +413,8 @@ export function LabelPicker(props: {
                       <td className="px-1.5 py-2 text-right align-top sm:px-3">
                         <button
                           type="button"
-                          aria-label={t("labels.remove", { name })}
-                          onClick={() =>
-                            setRows((prev) => prev.filter((x) => x.product.id !== r.product.id))
-                          }
+                          aria-label={t("labels.remove", { name: rowName })}
+                          onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}
                           className="grid size-9 place-items-center rounded-md border border-line text-danger hover:bg-red-50"
                         >
                           <Trash2 aria-hidden className="size-4" />

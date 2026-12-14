@@ -84,10 +84,12 @@ export const LABEL_LAYOUTS: Record<LabelLayoutId, LabelLayout> = {
 };
 export const DEFAULT_LABEL_LAYOUT: LabelLayoutId = "roll-38x25";
 
-export const LABEL_FIELDS = ["name", "price", "business", "sku"] as const;
+export const LABEL_FIELDS = ["name", "price", "business", "sku", "expiry", "lot"] as const;
 export type LabelField = (typeof LABEL_FIELDS)[number];
-export const DEFAULT_LABEL_FIELDS: readonly LabelField[] = ["name", "price", "sku"];
+/** Expiry and lot print only on rows that carry a batch (D54). */
+export const DEFAULT_LABEL_FIELDS: readonly LabelField[] = ["name", "price", "sku", "expiry"];
 
+/** Rows in one print; a product takes one row per batch. */
 export const MAX_LABEL_PRODUCTS = 50;
 export const MAX_LABELS_PER_PRODUCT = 500;
 export const MAX_LABELS = 1000;
@@ -113,8 +115,16 @@ export function barcodeFit(layout: LabelLayout, widthModules: number) {
   };
 }
 
+export type LabelItem = {
+  /** Product id. */
+  id: string;
+  quantity: number;
+  /** The batch whose expiry date and lot go on these stickers, if any (D54). */
+  batchId?: string;
+};
+
 export type LabelRequest = {
-  items: { id: string; quantity: number }[];
+  items: LabelItem[];
   layout: LabelLayoutId;
   fields: LabelField[];
   /** First sticker to print on, for a partly used sheet (1 = top left). Always 1 on rolls. */
@@ -140,15 +150,22 @@ export function parseLabelRequest(params: Record<string, string | undefined>): {
       ? [...DEFAULT_LABEL_FIELDS]
       : LABEL_FIELDS.filter((f) => params.show!.split(",").includes(f));
 
+  // One row per product and batch: "<product>:<number>" or "<product>:<number>:<batch>".
   const byId = new Map<string, number>();
   for (const part of (params.items ?? "").split(",")) {
     if (!part) continue;
-    const [id = "", n = ""] = part.split(":");
-    if (!UUID_RE.test(id) || !/^\d{1,6}$/.test(n)) {
+    const pieces = part.split(":");
+    const [id = "", n = "", batch = ""] = pieces;
+    if (
+      pieces.length > 3 ||
+      !UUID_RE.test(id) ||
+      !/^\d{1,6}$/.test(n) ||
+      (pieces.length === 3 && !UUID_RE.test(batch))
+    ) {
       problems.add("items");
       continue;
     }
-    const key = id.toLowerCase();
+    const key = `${id}:${batch}`.toLowerCase();
     let quantity = (byId.get(key) ?? 0) + Number(n);
     if (quantity < 1) {
       problems.add("quantity");
@@ -166,10 +183,11 @@ export function parseLabelRequest(params: Record<string, string | undefined>): {
   }
   const items: LabelRequest["items"] = [];
   let total = 0;
-  for (const [id, wanted] of byId) {
+  for (const [key, wanted] of byId) {
+    const [id = "", batchId = ""] = key.split(":");
     const quantity = Math.min(wanted, MAX_LABELS - total);
     if (quantity < wanted) problems.add("tooManyLabels");
-    if (quantity > 0) items.push({ id, quantity });
+    if (quantity > 0) items.push(batchId ? { id, quantity, batchId } : { id, quantity });
     total += quantity;
   }
 
@@ -182,7 +200,11 @@ export function parseLabelRequest(params: Record<string, string | undefined>): {
 /** The same request as a query string (inverse of `parseLabelRequest`). */
 export function labelRequestQuery(r: LabelRequest): string {
   const p = new URLSearchParams();
-  if (r.items.length) p.set("items", r.items.map((i) => `${i.id}:${i.quantity}`).join(","));
+  if (r.items.length)
+    p.set(
+      "items",
+      r.items.map((i) => `${i.id}:${i.quantity}${i.batchId ? `:${i.batchId}` : ""}`).join(","),
+    );
   if (r.layout !== DEFAULT_LABEL_LAYOUT) p.set("layout", r.layout);
   const fields = LABEL_FIELDS.filter((f) => r.fields.includes(f));
   if (fields.join() !== [...DEFAULT_LABEL_FIELDS].join()) p.set("show", fields.join(","));
@@ -194,4 +216,22 @@ export function labelRequestQuery(r: LabelRequest): string {
 export function pagesNeeded(layout: LabelLayout, labels: number, start: number): number {
   if (labels <= 0) return 0;
   return Math.ceil((labels + start - 1) / perPage(layout));
+}
+
+/**
+ * The batch line of a sticker: "EXP 03-01-2027 · LOT A12". The expiry date comes first because the
+ * line is cut off at the sticker's edge. Empty when there is nothing to print.
+ */
+export function labelBatchLine(
+  fields: readonly LabelField[],
+  batch: { lotNumber: string | null; expiryDate: string | null } | null | undefined,
+): string {
+  if (!batch) return "";
+  const parts: string[] = [];
+  if (fields.includes("expiry") && batch.expiryDate) {
+    const [y = "", m = "", d = ""] = batch.expiryDate.split("-");
+    parts.push(`EXP ${d}-${m}-${y}`);
+  }
+  if (fields.includes("lot") && batch.lotNumber) parts.push(`LOT ${batch.lotNumber}`);
+  return parts.join(" · ");
 }

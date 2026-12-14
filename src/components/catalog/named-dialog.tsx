@@ -4,6 +4,7 @@ import { Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
+import { stayOnList } from "@/lib/list-url";
 
 export type NamedField = {
   key: string;
@@ -78,7 +79,12 @@ export function NamedDialog(props: {
       );
       if (res.ok) {
         dialog.current?.close();
-        router.push(`${props.listHref}?saved=${props.mode === "create" ? "created" : "updated"}`);
+        // An edited row stays in view: the list keeps its search. A new row starts a fresh list.
+        router.push(
+          props.mode === "create"
+            ? `${props.listHref}?saved=created`
+            : stayOnList(`${props.listHref}?saved=updated`, window.location),
+        );
         router.refresh();
         return;
       }

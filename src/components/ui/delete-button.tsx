@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { t } from "@/lib/i18n";
+import { stayOnList } from "@/lib/list-url";
 
 export function DeleteButton(props: {
   id: string;
@@ -29,7 +30,8 @@ export function DeleteButton(props: {
         return;
       }
       dialog.current?.close();
-      router.push(props.afterHref);
+      // Deleted from a searched list: stay on that search.
+      router.push(stayOnList(props.afterHref, window.location, { dropPage: true }));
       router.refresh();
     } finally {
       setBusy(false);

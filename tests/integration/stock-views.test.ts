@@ -15,6 +15,7 @@ import { loadStaffContext } from "@/server/auth/context";
 import { createStaff } from "@/server/auth/staff";
 import { branch, role, rolePermission } from "@/server/db/schema";
 import { ensureOrganization } from "@/server/domain/organization";
+import { batchesForLabels, labelBatchOptions } from "@/server/domain/products";
 import {
   daysUntil,
   stockAlerts,
@@ -125,7 +126,14 @@ beforeAll(async () => {
       permission,
     })),
   );
+  // Prints labels but does not see stock.
+  const [labeller] = await db
+    .insert(role)
+    .values({ organizationId: orgA, name: "Label Maker" })
+    .returning();
+  await db.insert(rolePermission).values({ roleId: labeller!.id, permission: "products.view" });
   for (const [username, org, roleName, only] of [
+    ["labeller_a", orgA, "Label Maker", null],
     ["owner_a", orgA, "Owner", null],
     ["clerk_a1", orgA, "Stock Clerk", "A1"],
     ["cashier_a", orgA, "Cashier", null],
@@ -643,5 +651,88 @@ describe("stock report, stock expiry and alerts (M04.05)", () => {
     expect(a2.low.count).toBe(12);
     expect(a2.low.items).toHaveLength(5);
     expect((await report("owner_a", `view=alert&branch=${branches.A2}`)).total).toBe(12);
+  });
+});
+
+// Runs after the tests above: by now the Zimax batch Z1 is used up.
+describe("batches for labels (M04.06, D54)", () => {
+  const lots: Record<string, string> = {};
+  const short = (list: { lotNumber: string | null; quantity: number }[]) =>
+    list.map((b) => [b.lotNumber, b.quantity]);
+
+  beforeAll(async () => {
+    const rows = await sql<{ id: string; lot_number: string | null; name: string }[]>`
+      select b.id, b.lot_number, p.name from batch b join product p on p.id = b.product_id`;
+    for (const r of rows) lots[r.lot_number ?? r.name] = r.id;
+  });
+
+  it("offers the batches in stock at the user's locations, first to expire first", async () => {
+    const owner = await ctxOf("owner_a");
+    const all = await labelBatchOptions(owner, [products.napa!, products.seclo!, products.zimax!]);
+    expect(short(all.filter((b) => b.productId === products.napa))).toEqual([
+      ["NX", 5],
+      ["N1", 15],
+      ["N2", 30],
+    ]);
+    expect(all.filter((b) => b.productId === products.seclo)).toEqual([
+      { id: lots.Seclo, productId: products.seclo, lotNumber: null, expiryDate: null, quantity: 5 },
+    ]);
+    // Used up: no longer offered.
+    expect(all.filter((b) => b.productId === products.zimax)).toEqual([]);
+    expect(all.find((b) => b.lotNumber === "N1")).toEqual({
+      id: lots.N1,
+      productId: products.napa,
+      lotNumber: "N1",
+      expiryDate: inDays(10),
+      quantity: 15,
+    });
+    expect(await labelBatchOptions(owner, [])).toEqual([]);
+    // Only the products asked for.
+    expect(short(await labelBatchOptions(owner, [products.seclo!]))).toEqual([[null, 5]]);
+  });
+
+  it("limits the choice to the user's locations, business and stock permission", async () => {
+    const clerk = await ctxOf("clerk_a1");
+    expect(short(await labelBatchOptions(clerk, [products.napa!]))).toEqual([
+      ["N1", 15],
+      ["N2", 30],
+    ]);
+    expect(await labelBatchOptions(await ctxOf("labeller_a"), [products.napa!])).toEqual([]);
+    expect(await labelBatchOptions(await ctxOf("owner_b"), [products.napa!])).toEqual([]);
+    await expect(
+      labelBatchOptions(await ctxOf("cashier_a"), [products.napa!]),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("resolves the batches a label link names, only within the business", async () => {
+    const unknown = "00000000-0000-4000-8000-000000000001";
+    const asked = [lots.N1!, lots.Z1!, lots["Napa B"]!, unknown];
+    const mine = await batchesForLabels(await ctxOf("owner_a"), asked);
+    expect(mine.sort((a, b) => a.lotNumber!.localeCompare(b.lotNumber!))).toEqual([
+      {
+        id: lots.N1,
+        productId: products.napa,
+        lotNumber: "N1",
+        expiryDate: inDays(10),
+        quantity: 0,
+      },
+      // A used-up batch can still be named: its stickers may be printed late.
+      {
+        id: lots.Z1,
+        productId: products.zimax,
+        lotNumber: "Z1",
+        expiryDate: inDays(45),
+        quantity: 0,
+      },
+    ]);
+    // Needs products.view only.
+    expect(await batchesForLabels(await ctxOf("labeller_a"), [lots.N1!])).toHaveLength(1);
+    expect((await batchesForLabels(await ctxOf("owner_b"), asked)).map((b) => b.id)).toEqual([
+      lots["Napa B"],
+    ]);
+    expect(await batchesForLabels(await ctxOf("owner_a"), [])).toEqual([]);
+    await expect(batchesForLabels(await ctxOf("cashier_a"), asked)).rejects.toMatchObject({
+      status: 403,
+    });
   });
 });

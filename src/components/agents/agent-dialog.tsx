@@ -4,6 +4,7 @@ import { Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { t, type MessageKey } from "@/lib/i18n";
+import { stayOnList } from "@/lib/list-url";
 
 export type AgentFormValues = {
   prefix: string;
@@ -114,7 +115,12 @@ export function AgentDialog(props: {
       );
       if (res.ok) {
         dialog.current?.close();
-        router.push(`/agents?saved=${props.mode === "create" ? "created" : "updated"}`);
+        // An edited row stays in view: the list keeps its search. A new row starts a fresh list.
+        router.push(
+          props.mode === "create"
+            ? `/agents?saved=created`
+            : stayOnList(`/agents?saved=updated`, window.location),
+        );
         router.refresh();
         return;
       }

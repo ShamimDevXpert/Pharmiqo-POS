@@ -4,6 +4,7 @@ import { Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
+import { stayOnList } from "@/lib/list-url";
 
 export type UnitFormValues = {
   name: string;
@@ -95,7 +96,12 @@ export function UnitDialog(props: {
       );
       if (res.ok) {
         dialog.current?.close();
-        router.push(`/units?saved=${props.mode === "create" ? "created" : "updated"}`);
+        // An edited row stays in view: the list keeps its search. A new row starts a fresh list.
+        router.push(
+          props.mode === "create"
+            ? `/units?saved=created`
+            : stayOnList(`/units?saved=updated`, window.location),
+        );
         router.refresh();
         return;
       }

@@ -55,9 +55,12 @@ test.describe("units (M03.01)", () => {
     await add.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("status")).toHaveText("Unit added.");
     // Other specs add units too: search, so both rows are on the first page.
-    await page.getByRole("searchbox", { name: "Search" }).fill(tag);
-    await page.getByRole("button", { name: "Search" }).click();
-    await expect(page).toHaveURL(/q=/);
+    // The list is still refreshing after the save and can reset the box: type until it sticks.
+    await expect(async () => {
+      await page.getByRole("searchbox", { name: "Search" }).fill(tag);
+      await page.getByRole("button", { name: "Search" }).click();
+      await expect(page).toHaveURL(new RegExp(`q=${tag}`), { timeout: 2000 });
+    }).toPass();
     const pack = rowOf(page, packName);
     await expect(pack).toContainText("1 Strp = 10 Tab");
     await noSeriousA11y(page);
@@ -86,13 +89,14 @@ test.describe("units (M03.01)", () => {
     await edit.getByLabel(/^Times base unit/).fill("15");
     await edit.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("status")).toHaveText("Unit saved.");
+    // The list keeps its search after an edit and after a delete.
+    await expect(page).toHaveURL(new RegExp(`/units\\?(.*&)?q=${tag}&saved=updated$`));
     await expect(pack).toContainText("1 Strp = 15 Tab");
     for (const row of [pack, base]) {
-      // Back on the searched list each time: a delete returns to the unfiltered first page.
-      await page.goto(`/units?q=${tag}`);
       await row.getByRole("button", { name: /^Delete/ }).click();
       await confirm.getByRole("button", { name: "Delete" }).click();
       await expect(page.getByRole("status")).toHaveText("Unit deleted.");
+      await expect(page).toHaveURL(new RegExp(`/units\\?(.*&)?q=${tag}&deleted=1$`));
     }
     await expect(rowOf(page, tag)).toHaveCount(0);
   });

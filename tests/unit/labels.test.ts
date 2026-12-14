@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   barcodeFit,
+  labelBatchLine,
   LABEL_LAYOUT_IDS,
   LABEL_LAYOUTS,
   labelRequestQuery,
@@ -52,7 +53,12 @@ describe("label stock", () => {
 describe("label request in the URL", () => {
   it("uses defaults for an empty request", () => {
     expect(parseLabelRequest({})).toEqual({
-      request: { items: [], layout: "roll-38x25", fields: ["name", "price", "sku"], start: 1 },
+      request: {
+        items: [],
+        layout: "roll-38x25",
+        fields: ["name", "price", "sku", "expiry"],
+        start: 1,
+      },
       problems: [],
     });
     expect(labelRequestQuery(parseLabelRequest({}).request)).toBe("");
@@ -111,6 +117,70 @@ describe("label request in the URL", () => {
     });
     expect(many.request.items).toHaveLength(50);
     expect(many.problems).toEqual(["tooManyProducts"]);
+  });
+
+  it("carries a batch per row and keeps rows of one product apart by batch (D54)", () => {
+    const request = {
+      items: [
+        { id: id(1), quantity: 3, batchId: id(11) },
+        { id: id(1), quantity: 2, batchId: id(12) },
+        { id: id(1), quantity: 4 },
+        { id: id(2), quantity: 1 },
+      ],
+      layout: "roll-38x25" as const,
+      fields: ["name" as const, "expiry" as const, "lot" as const],
+      start: 1,
+    };
+    const query = labelRequestQuery(request);
+    expect(new URLSearchParams(query).get("items")).toBe(
+      `${id(1)}:3:${id(11)},${id(1)}:2:${id(12)},${id(1)}:4,${id(2)}:1`,
+    );
+    expect(parseLabelRequest(Object.fromEntries(new URLSearchParams(query)))).toEqual({
+      request,
+      problems: [],
+    });
+    // The same product and batch twice is added up; another batch is another row.
+    const merged = parseLabelRequest({
+      items: `${id(1)}:1:${id(11)},${id(1)}:2:${id(11).toUpperCase()},${id(1)}:5`,
+    });
+    expect(merged.request.items).toEqual([
+      { id: id(1), quantity: 3, batchId: id(11) },
+      { id: id(1), quantity: 5 },
+    ]);
+    // Ids are case-insensitive and come back in lower case.
+    const hex = "0abcdef0-0000-4000-8000-00000000000a";
+    const cased = parseLabelRequest({
+      items: `${hex}:1:${hex.toUpperCase()},${hex.toUpperCase()}:2:${hex}`,
+    });
+    expect(cased.request.items).toEqual([{ id: hex, quantity: 3, batchId: hex }]);
+    // A batch that is not an id, an empty batch and a fourth piece are dropped whole.
+    const bad = parseLabelRequest({
+      items: `${id(1)}:1:lot-7,${id(2)}:1:,${id(3)}:1:${id(11)}:x,${id(4)}:1`,
+    });
+    expect(bad.request.items).toEqual([{ id: id(4), quantity: 1 }]);
+    expect(bad.problems).toEqual(["items"]);
+    // Limits count rows: 500 per row.
+    const rows = parseLabelRequest({ items: `${id(1)}:501:${id(11)},${id(1)}:400` });
+    expect(rows.request.items).toEqual([
+      { id: id(1), quantity: 500, batchId: id(11) },
+      { id: id(1), quantity: 400 },
+    ]);
+    expect(rows.problems).toEqual(["quantity"]);
+  });
+
+  it("writes the batch line of a sticker", () => {
+    const batch = { lotNumber: "A12", expiryDate: "2027-01-03" };
+    expect(labelBatchLine(["expiry", "lot"], batch)).toBe("EXP 03-01-2027 · LOT A12");
+    expect(labelBatchLine(["lot", "expiry"], batch)).toBe("EXP 03-01-2027 · LOT A12");
+    expect(labelBatchLine(["expiry"], batch)).toBe("EXP 03-01-2027");
+    expect(labelBatchLine(["lot"], batch)).toBe("LOT A12");
+    expect(labelBatchLine(["name", "sku"], batch)).toBe("");
+    expect(labelBatchLine(["expiry", "lot"], { lotNumber: null, expiryDate: null })).toBe("");
+    expect(labelBatchLine(["expiry", "lot"], { lotNumber: "A12", expiryDate: null })).toBe(
+      "LOT A12",
+    );
+    expect(labelBatchLine(["expiry", "lot"], null)).toBe("");
+    expect(labelBatchLine(["expiry", "lot"], undefined)).toBe("");
   });
 
   it("clamps the start position to the sheet", () => {

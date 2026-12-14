@@ -1,9 +1,11 @@
-import { ArrowLeft, Undo2 } from "lucide-react";
+import { ArrowLeft, Barcode, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Forbidden } from "@/components/forbidden";
 import { PurchaseForm, type PurchaseFormValues } from "@/components/purchases/purchase-form";
 import { PaymentDialog, ReversePaymentButton } from "@/components/purchases/payment-dialog";
+import { DEFAULT_LABEL_FIELDS, DEFAULT_LABEL_LAYOUT, labelRequestQuery } from "@/lib/labels";
+import { canViewProducts } from "@/server/domain/products";
 import { ReceiveButton } from "@/components/purchases/receive-button";
 import { ReturnStatusBadge } from "@/components/purchases/return-pages";
 import { DeleteButton } from "@/components/ui/delete-button";
@@ -209,6 +211,18 @@ export async function ViewPurchasePage(props: { id: string; saved?: string }) {
   const returns = p.status === "received" ? await returnsOfPurchase(ctx, p.id) : [];
   const mayPay = canPaySuppliers(ctx) && p.status === "received";
   const mayReturn = canReturnPurchases(ctx) && p.status === "received";
+  // D54: stickers for what was received, one row per line with its batch.
+  const labelsHref =
+    p.status === "received" && canViewProducts(ctx)
+      ? `/products/labels?${labelRequestQuery({
+          items: p.lines.flatMap((l) =>
+            l.batchId ? [{ id: l.productId, quantity: l.quantity, batchId: l.batchId }] : [],
+          ),
+          layout: DEFAULT_LABEL_LAYOUT,
+          fields: [...DEFAULT_LABEL_FIELDS],
+          start: 1,
+        })}`
+      : null;
   const mayChange = canManagePurchases(ctx) && p.status === "ordered";
   const notices: Record<string, MessageKey> = {
     created: "purchases.created",
@@ -268,6 +282,15 @@ export async function ViewPurchasePage(props: { id: string; saved?: string }) {
         </h1>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <PrintButton />
+          {labelsHref && (
+            <Link
+              href={labelsHref}
+              className="flex h-10 items-center gap-1.5 rounded-md border border-line bg-white px-4 text-sm font-semibold hover:bg-slate-50"
+            >
+              <Barcode aria-hidden className="size-4" />
+              {t("purchases.view.printLabels")}
+            </Link>
+          )}
           {mayReturn && (
             <Link
               href={`/purchase-returns/new?purchase=${p.id}`}
