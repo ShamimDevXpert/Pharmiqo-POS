@@ -1,6 +1,6 @@
 import { GET, POST } from "@/app/api/auth/[...all]/route";
 
-const BASE = "http://localhost:3000/api/auth";
+const BASE = `${new URL(process.env.BETTER_AUTH_URL ?? "http://localhost:3000").origin}/api/auth`;
 let ipCounter = 10;
 
 /** A distinct client IP per caller so rate-limit tests don't interfere with each other. */
@@ -15,7 +15,7 @@ export async function authPost(path: string, body: unknown, opts: { ip: string; 
       method: "POST",
       headers: {
         "content-type": "application/json",
-        origin: "http://localhost:3000",
+        origin: new URL(process.env.BETTER_AUTH_URL ?? "http://localhost:3000").origin,
         "x-forwarded-for": opts.ip,
         ...(opts.cookie ? { cookie: opts.cookie } : {}),
       },

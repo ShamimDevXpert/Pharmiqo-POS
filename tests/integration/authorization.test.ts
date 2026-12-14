@@ -16,7 +16,7 @@ import { authPost, cookieFrom, freshIp } from "../support/auth-http";
 
 const { sql, db } = openTestDb();
 const PASSWORD = "Branch-Pass-77";
-const ORIGIN = "http://localhost:3000";
+const ORIGIN = new URL(process.env.BETTER_AUTH_URL ?? "http://localhost:3000").origin;
 const noParams = { params: Promise.resolve({}) };
 
 type Me = {
