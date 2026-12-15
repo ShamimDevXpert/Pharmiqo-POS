@@ -50,3 +50,10 @@ export function formatDisplayDateTime(instant: Date, timeZone: string = BUSINESS
   }).format(instant);
   return `${formatDisplayDate(businessDate(instant, timeZone))} ${time}`;
 }
+
+/** The ISO date `days` calendar days after (or, when negative, before) an ISO date. */
+export function shiftIsoDate(iso: string, days: number): string {
+  if (!isValidIsoDate(iso)) throw new RangeError(`Invalid date: ${iso}`);
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! + days)).toISOString().slice(0, 10);
+}
