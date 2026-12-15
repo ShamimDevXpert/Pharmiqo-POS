@@ -1,0 +1,5 @@
+# Test fixtures, not secrets: throwaway passwords for users that exist only in
+# the test database, and an Idempotency-Key value in an e2e request.
+90068208766ae0dfe56307468197c2358d0fb8c9:e2e/purchase-returns.spec.ts:generic-api-key:338
+90068208766ae0dfe56307468197c2358d0fb8c9:tests/integration/purchase-returns.test.ts:generic-api-key:44
+f0c2c600f37994123414634fbc44ea0263908d48:tests/integration/stock.test.ts:generic-api-key:30

@@ -1,0 +1,1 @@
+ALTER TABLE "cash_register" ADD CONSTRAINT "cash_register_shortage_reason" CHECK ("cash_register"."counted_cash" is null or "cash_register"."counted_cash" >= "cash_register"."expected_cash" or "cash_register"."closing_note" is not null);
