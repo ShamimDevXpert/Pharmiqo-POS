@@ -170,6 +170,28 @@ export function allocateFefo(
   return out;
 }
 
+/**
+ * D91: the whole quantity out of one chosen lot, or why not: the lot is not on the shelf
+ * ("missing"), is expired today ("expired", nothing overrides D62) or holds too little ("short").
+ * Takes the units off `batches` like `allocateFefo`, so later lines see what is left.
+ */
+export function allocateFromBatch(
+  batches: SellableBatch[],
+  batchId: string,
+  quantity: number,
+  today: string,
+):
+  | { ok: true; allocation: Allocation }
+  | { ok: false; reason: "missing" | "expired" | "short"; available: number } {
+  whole(quantity, 1, "Quantity");
+  const b = batches.find((x) => x.batchId === batchId);
+  if (!b || b.quantity <= 0) return { ok: false, reason: "missing", available: 0 };
+  if (!isSellable(b.expiryDate, today)) return { ok: false, reason: "expired", available: 0 };
+  if (b.quantity < quantity) return { ok: false, reason: "short", available: b.quantity };
+  b.quantity -= quantity;
+  return { ok: true, allocation: { batchId, quantity } };
+}
+
 /** Stock units of a product that can be sold now, and those held back because they are expired. */
 export function sellableQuantity(batches: SellableBatch[], today: string) {
   let sellable = 0;

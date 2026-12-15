@@ -663,3 +663,68 @@ describe("saved carts (D79, D80)", () => {
     expect(out.cart.note).toBe("");
   });
 });
+
+describe("a chosen lot on a cart line (D91, D93)", () => {
+  const lot = {
+    batchId: ID(900),
+    lotNumber: "B",
+    expiryDate: "2027-03-01",
+    available: 3,
+    reason: " Long expiry ",
+  };
+
+  it("goes with the sale, never with a saved cart", () => {
+    const cart = updateLine(cartOf(product(1), product(2)), "k1", { lot });
+    const body = saleBody(cart, [], NO_NOTES, 2000);
+    expect(body.lines[0]).toMatchObject({ batchId: ID(900), lotReason: " Long expiry " });
+    expect(body.lines[1]).not.toHaveProperty("batchId");
+    const parsed = SaleInput.parse(body);
+    expect(parsed.lines[0]).toMatchObject({ batchId: ID(900), lotReason: "Long expiry" });
+    expect(parsed.lines[1]).toMatchObject({ batchId: null, lotReason: null });
+    const draft = draftBody(cart, "draft");
+    expect(draft.lines[0]).not.toHaveProperty("batchId");
+    expect(SaleDraftInput.parse(draft).lines[0]).not.toHaveProperty("batchId");
+  });
+
+  it("a scan adds a new line instead of taking from the chosen lot", () => {
+    const newKey = keys();
+    let cart = addProduct(emptyCart(walkIn), product(1), newKey).cart;
+    cart = updateLine(cart, "k1", { lot });
+    const out = addProduct(cart, product(1), newKey);
+    expect(out.cart.lines.map((l) => [l.key, l.quantity, l.lot?.batchId ?? null])).toEqual([
+      ["k1", "1", ID(900)],
+      ["k2", "1", null],
+    ]);
+  });
+
+  it("flags a line asking for more than its lot held", () => {
+    let cart = updateLine(cartOf(product(1)), "k1", { lot, quantity: "3" });
+    expect(stockShortfalls(cart)).toEqual({});
+    cart = updateLine(cart, "k1", { quantity: "4" });
+    expect(stockShortfalls(cart)).toEqual({ k1: 3 });
+  });
+
+  it("a lot needs a reason of 3 characters; a reason without a lot is dropped", () => {
+    const body = saleBody(cartOf(product(1)), [], NO_NOTES, 1000);
+    const withLot = (over: Record<string, unknown>) => ({
+      ...body,
+      lines: [{ ...body.lines[0], ...over }],
+    });
+    for (const lotReason of [undefined, null, "", " ab "]) {
+      const r = SaleInput.safeParse(withLot({ batchId: ID(900), lotReason }));
+      expect(r.success).toBe(false);
+      expect(r.error!.issues.map((i) => i.path.join("."))).toEqual(["lines.0.lotReason"]);
+    }
+    expect(
+      SaleInput.parse(withLot({ batchId: ID(900), lotReason: "abc" })).lines[0]!.lotReason,
+    ).toBe("abc");
+    expect(SaleInput.parse(withLot({ lotReason: "why" })).lines[0]).toMatchObject({
+      batchId: null,
+      lotReason: null,
+    });
+    expect(SaleInput.safeParse(withLot({ batchId: "x", lotReason: "abc" })).success).toBe(false);
+    expect(
+      SaleInput.safeParse(withLot({ batchId: ID(900), lotReason: "a".repeat(201) })).success,
+    ).toBe(false);
+  });
+});

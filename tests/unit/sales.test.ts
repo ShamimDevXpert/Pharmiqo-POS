@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   allocateFefo,
+  allocateFromBatch,
   discountAmount,
   fefoOrder,
   isSellable,
@@ -326,6 +327,8 @@ describe("sale input", () => {
           quantity: 25,
           unitPrice: null,
           discount: { type: "percent", value: 1000 },
+          batchId: null,
+          lotReason: null,
         },
         {
           productId: P,
@@ -333,6 +336,8 @@ describe("sale input", () => {
           quantity: 2,
           unitPrice: 1250,
           discount: { type: "none", value: 0 },
+          batchId: null,
+          lotReason: null,
         },
       ],
       discount: { type: "fixed", value: 500 },
@@ -402,5 +407,57 @@ describe("sale input", () => {
   it("invoice numbers", () => {
     expect(saleReference(2026, 1)).toBe("INV2026/0001");
     expect(saleReference(2027, 12345)).toBe("INV2027/12345");
+  });
+});
+
+describe("allocateFromBatch (D91)", () => {
+  const today = "2026-12-15";
+  const shelf = (): SellableBatch[] => [
+    { batchId: "A", expiryDate: "2027-01-14", createdAt: "2026-12-01T00:00:00Z", quantity: 20 },
+    { batchId: "B", expiryDate: "2027-03-15", createdAt: "2026-11-01T00:00:00Z", quantity: 30 },
+    { batchId: "X", expiryDate: today, createdAt: "2026-10-01T00:00:00Z", quantity: 8 },
+    { batchId: "T", expiryDate: "2026-12-16", createdAt: "2026-10-01T00:00:00Z", quantity: 2 },
+  ];
+
+  it("takes the whole quantity from that lot and leaves the rest for later lines", () => {
+    const s = shelf();
+    expect(allocateFromBatch(s, "B", 30, today)).toEqual({
+      ok: true,
+      allocation: { batchId: "B", quantity: 30 },
+    });
+    expect(s.find((b) => b.batchId === "B")!.quantity).toBe(0);
+    expect(allocateFromBatch(s, "B", 1, today)).toEqual({
+      ok: false,
+      reason: "missing",
+      available: 0,
+    });
+    expect(allocateFefo(s, 20, today)).toEqual([
+      { batchId: "T", quantity: 2 },
+      { batchId: "A", quantity: 18 },
+    ]);
+  });
+
+  it("refuses an expired lot (on its expiry day), a short one and an unknown one", () => {
+    expect(allocateFromBatch(shelf(), "X", 1, today)).toEqual({
+      ok: false,
+      reason: "expired",
+      available: 0,
+    });
+    expect(allocateFromBatch(shelf(), "T", 2, today)).toMatchObject({ ok: true });
+    expect(allocateFromBatch(shelf(), "T", 1, "2026-12-16")).toMatchObject({ reason: "expired" });
+    expect(allocateFromBatch(shelf(), "A", 21, today)).toEqual({
+      ok: false,
+      reason: "short",
+      available: 20,
+    });
+    expect(allocateFromBatch(shelf(), "Z", 1, today)).toEqual({
+      ok: false,
+      reason: "missing",
+      available: 0,
+    });
+    const s = shelf();
+    allocateFromBatch(s, "A", 21, today);
+    expect(s.find((b) => b.batchId === "A")!.quantity).toBe(20);
+    expect(() => allocateFromBatch(shelf(), "A", 0, today)).toThrow(RangeError);
   });
 });

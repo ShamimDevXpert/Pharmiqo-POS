@@ -56,6 +56,11 @@ function Lots({ line }: { line: SaleView["lines"][number] }) {
             : t("sales.lot.noExpiry")}
         </li>
       ))}
+      {line.lotReason ? (
+        <li className="text-muted" data-sale-line="lot-reason">
+          {t("sales.lot.chosen", { reason: line.lotReason })}
+        </li>
+      ) : null}
     </ul>
   );
 }

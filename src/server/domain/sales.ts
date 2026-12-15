@@ -6,6 +6,8 @@ import { formatTaka } from "@/lib/money";
 import type { PaymentMethod } from "@/lib/payments";
 import {
   allocateFefo,
+  allocateFromBatch,
+  type Allocation,
   saleReference,
   saleTotals,
   sellableQuantity,
@@ -14,7 +16,7 @@ import {
   type SellableBatch,
   type Settlement,
 } from "@/lib/sales";
-import type { SaleInput } from "@/lib/validation/sales";
+import type { SaleDraftInput, SaleInput } from "@/lib/validation/sales";
 import { AuthError, type StaffContext } from "@/server/auth/context";
 import { getDb } from "@/server/db/client";
 import {
@@ -49,6 +51,8 @@ export const canViewAllSales = (ctx: StaffContext) => ctx.permissions.has("sales
 export const canSeeSales = (ctx: StaffContext) => canSell(ctx) || canViewAllSales(ctx);
 export const canChangePrice = (ctx: StaffContext) => ctx.permissions.has("sales.price");
 export const canDiscount = (ctx: StaffContext) => ctx.permissions.has("sales.discount");
+/** D91: choosing the lot of a line at the counter. */
+export const canChooseLot = (ctx: StaffContext) => ctx.permissions.has("sales.lot");
 
 const forbidden = (code = "FORBIDDEN", message = "You do not have permission to do that.") =>
   new AuthError(403, code, message);
@@ -98,7 +102,9 @@ export type SaleResult = {
   change: number;
 };
 
-type CartCheckInput = Pick<SaleInput, "customerId" | "agentId" | "lines" | "discount"> & {
+type CartCheckInput = Pick<SaleInput, "customerId" | "agentId" | "discount"> & {
+  /** Lot choices (D91) are not part of what a cart is checked for; drafts never carry them. */
+  lines: SaleDraftInput["lines"];
   expectedTotal?: number | null;
 };
 
@@ -304,6 +310,11 @@ export async function postSale(
         input,
       );
 
+      // D91: a chosen lot needs the permission; the reason is checked by the input schema.
+      if (input.lines.some((l) => l.batchId) && !canChooseLot(ctx)) {
+        throw forbidden("LOT_NOT_ALLOWED", "You are not allowed to choose the lot.");
+      }
+
       // D80: the saved cart this sale comes from is held until it is marked sold below, so
       // two checkouts of one draft cannot both succeed.
       let draft: { id: string; refNo: string } | null = null;
@@ -441,7 +452,34 @@ export async function postSale(
         shelf.set(h.productId, list);
       }
       const short: Issue[] = [];
+      // D91: lines with a chosen lot are served first, so that a FEFO line of the same product
+      // cannot use that lot up before them.
+      const chosen = new Map<number, Allocation[]>();
+      input.lines.forEach((l, i) => {
+        if (!l.batchId) return;
+        const product = lines[i]!.product;
+        const got = allocateFromBatch(
+          shelf.get(product.id) ?? [],
+          l.batchId,
+          totals.lines[i]!.quantity,
+          today,
+        );
+        if (got.ok) {
+          chosen.set(i, [got.allocation]);
+          return;
+        }
+        short.push({
+          path: `lines.${i}.batchId`,
+          message:
+            got.reason === "expired"
+              ? `This lot of ${product.name} is expired and can never be sold`
+              : got.reason === "short"
+                ? `This lot holds only ${got.available} ${product.unitName} of ${product.name}`
+                : `This lot of ${product.name} has no stock at this location`,
+        });
+      });
       const allocations = lines.map((l, i) => {
+        if (input.lines[i]!.batchId) return chosen.get(i) ?? [];
         const batches = shelf.get(l.product.id) ?? [];
         const taken = allocateFefo(batches, totals.lines[i]!.quantity, today);
         if (!taken) {
@@ -508,6 +546,8 @@ export async function postSale(
             discountValue: l.line.discount.value,
             discountAmount: totals.lines[i]!.discountAmount,
             lineTotal: totals.lines[i]!.lineTotal,
+            chosenBatchId: input.lines[i]!.batchId,
+            lotReason: input.lines[i]!.lotReason,
           })),
         )
         .returning({ id: saleLine.id, lineNo: saleLine.lineNo });
@@ -587,6 +627,9 @@ export async function postSale(
           priceChanged: lines.some((l) => l.unitPrice !== l.product.sellingPrice),
           draftId: draft?.id ?? null,
           draftRef: draft?.refNo ?? null,
+          chosenLots: input.lines.flatMap((l, i) =>
+            l.batchId ? [{ lineNo: i + 1, batchId: l.batchId, reason: l.lotReason }] : [],
+          ),
         },
       });
       return {
@@ -665,6 +708,8 @@ export type SaleView = {
     discountValue: number;
     discountAmount: number;
     lineTotal: number;
+    /** D92: why the seller chose the lot of this line; null when it was first-expiry-first-out. Never printed. */
+    lotReason: string | null;
     lots: {
       batchId: string;
       lotNumber: string | null;
@@ -795,6 +840,7 @@ export async function getSale(ctx: StaffContext, id: string): Promise<SaleView> 
       discountValue: l.discountValue,
       discountAmount: l.discountAmount,
       lineTotal: l.lineTotal,
+      lotReason: l.lotReason,
       lots: lots
         .filter((a) => a.saleLineId === l.id)
         .map(({ saleLineId: _line, ...a }) => {

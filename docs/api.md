@@ -238,3 +238,12 @@ Money received from a named customer outside a sale (D85). It is taken in the ca
 - `Sale.payments[]` gains `receiptRef` (the CP number) and `atSale` (paid when the sale was posted). Receipts print only `atSale` payments, so a reprint stays the same.
 - `GET /api/v1/pos/customers` and `GET /api/v1/contacts?side=customer` items gain `advance` (and `due` for contacts).
 - `GET /api/v1/registers/current` and register views gain `cashReceipts`; `expectedCash` = opening + cash at sales + cash receipts (D88).
+
+## Choosing the lot at the counter (M05.08)
+
+- `GET /api/v1/pos/products/{id}/lots` (`pos.sell` and `sales.lot`) → `{items: [{batchId, lotNumber, expiryDate, available}]}`: the lots of the product that can be sold today at the location of the caller's open register, first expiry first; expired lots are never listed (D62). No cost. `409 REGISTER_REQUIRED`; `403 FORBIDDEN` without `sales.lot`.
+- `POST /api/v1/sales` lines take `batchId?` and `lotReason?` (3 to 200 characters, required with `batchId`; a reason without a lot is dropped). The whole line comes out of that lot (D91).
+  - `403 LOT_NOT_ALLOWED` without `sales.lot`; `422 lines.N.lotReason` no or too short a reason.
+  - `409 INSUFFICIENT_STOCK` with `details: [{path: "lines.N.batchId", message}]` for a lot that is expired, holds too little, or has no stock at the register's location (also a lot of another product or business); nothing is posted.
+- `Sale.lines[]` gains `lotReason` (null for first-expiry-first-out lines). It is never printed (D92).
+- Saved carts (`/api/v1/sale-drafts`) never keep `batchId` or `lotReason` (D93).

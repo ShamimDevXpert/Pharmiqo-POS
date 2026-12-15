@@ -127,6 +127,13 @@
       "when": 1797353632953,
       "tag": "0017_customer_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797356109139,
+      "tag": "0018_sale_lot_choice",
+      "breakpoints": true
     }
   ]
 }

@@ -8,7 +8,7 @@ import { requireStaff } from "@/server/auth/page-guard";
 import { posCustomers, posOptions, posProducts } from "@/server/domain/pos";
 import { currentRegister } from "@/server/domain/registers";
 import { suspendedSales } from "@/server/domain/sale-drafts";
-import { canChangePrice, canDiscount, canSell } from "@/server/domain/sales";
+import { canChangePrice, canChooseLot, canDiscount, canSell } from "@/server/domain/sales";
 
 export const metadata: Metadata = { title: "POS" };
 export const dynamic = "force-dynamic";
@@ -63,6 +63,7 @@ export default async function Page(props: {
       products={products.items}
       canPrice={canChangePrice(ctx)}
       canDiscount={canDiscount(ctx)}
+      canChooseLot={canChooseLot(ctx)}
       today={businessDate(new Date())}
       suspendedCount={suspended.length}
       openDraftId={typeof open === "string" && /^[0-9a-f-]{36}$/i.test(open) ? open : null}
