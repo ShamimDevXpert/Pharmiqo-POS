@@ -36,6 +36,8 @@ import {
   saleDraft,
   saleLine,
   salePayment,
+  saleReturn,
+  saleReturnLine,
   stockBalance,
   unit,
   user,
@@ -719,16 +721,33 @@ export type SaleView = {
   }[];
   payments: {
     id: string;
-    method: PaymentMethod | "advance";
+    method: PaymentMethod | "advance" | "return_credit";
     amount: number;
     paidOn: string;
     reference: string | null;
     note: string | null;
     /** D86: the customer payment (CP…) that paid it later; null when paid at the sale. */
     receiptRef: string | null;
+    /** D96: the sale return (SR…) set against the due; null otherwise. */
+    returnRef: string | null;
     /** Paid when the sale was posted (receipts print only these, D73). */
     atSale: boolean;
   }[];
+  /** D98: the returns of this sale, oldest first. */
+  returns: {
+    id: string;
+    refNo: string;
+    businessDate: string;
+    total: number;
+    creditAmount: number;
+    refundAmount: number;
+    refundMethod: PaymentMethod | null;
+  }[];
+  /** Sum of the returns' values. */
+  returnedTotal: number;
+  /** Stock units sold on all lines, and how many of them have come back (D94). */
+  unitsSold: number;
+  unitsReturned: number;
 };
 
 /**
@@ -783,7 +802,7 @@ export async function getSale(ctx: StaffContext, id: string): Promise<SaleView> 
   const atMyLocation = canViewAllSales(ctx) && ctx.branches.some((b) => b.id === s.branchId);
   if (!own && !atMyLocation) throw notFound();
 
-  const [lines, lots, payments] = await Promise.all([
+  const [lines, lots, payments, returns, [back]] = await Promise.all([
     db.select().from(saleLine).where(eq(saleLine.saleId, id)).orderBy(asc(saleLine.lineNo)),
     db
       .select({
@@ -806,11 +825,32 @@ export async function getSale(ctx: StaffContext, id: string): Promise<SaleView> 
         reference: salePayment.reference,
         note: salePayment.note,
         receiptRef: customerPayment.refNo,
+        returnRef: saleReturn.refNo,
       })
       .from(salePayment)
       .leftJoin(customerPayment, eq(customerPayment.id, salePayment.customerPaymentId))
+      .leftJoin(saleReturn, eq(saleReturn.id, salePayment.saleReturnId))
       .where(eq(salePayment.saleId, id))
       .orderBy(asc(salePayment.createdAt), asc(salePayment.id)),
+    db
+      .select({
+        id: saleReturn.id,
+        refNo: saleReturn.refNo,
+        businessDate: saleReturn.businessDate,
+        total: saleReturn.total,
+        creditAmount: saleReturn.creditAmount,
+        refundAmount: saleReturn.refundAmount,
+        refundMethod: saleReturn.refundMethod,
+      })
+      .from(saleReturn)
+      .where(eq(saleReturn.saleId, id))
+      .orderBy(asc(saleReturn.createdAt), asc(saleReturn.refNo)),
+    db
+      .select({
+        units: sql<number>`coalesce(sum(${saleReturnLine.quantity}), 0)::int`.mapWith(Number),
+      })
+      .from(saleReturnLine)
+      .where(eq(saleReturnLine.saleId, id)),
   ]);
   const paid = payments.reduce((a, p) => a + p.amount, 0);
   const gross = lines.reduce((a, l) => a + l.quantity * l.unitPrice, 0);
@@ -850,9 +890,13 @@ export async function getSale(ctx: StaffContext, id: string): Promise<SaleView> 
     })),
     payments: payments.map((p) => ({
       ...p,
-      method: p.method as PaymentMethod | "advance",
-      atSale: p.receiptRef === null || p.method === "advance",
+      method: p.method as PaymentMethod | "advance" | "return_credit",
+      atSale: (p.receiptRef === null && p.returnRef === null) || p.method === "advance",
     })),
+    returns: returns.map((r) => ({ ...r, refundMethod: r.refundMethod as PaymentMethod | null })),
+    returnedTotal: returns.reduce((a, r) => a + r.total, 0),
+    unitsSold: lines.reduce((a, l) => a + l.quantity, 0),
+    unitsReturned: back?.units ?? 0,
   };
 }
 
@@ -929,11 +973,16 @@ export type RegisterPayments = {
   paid: number;
   /** Credit given in this shift: what the sales of the shift did not have paid when made. */
   creditSales: number;
+  /** D96: money paid back for sale returns in this register, by method. */
+  refunds: { method: PaymentMethod; amount: number }[];
+  /** Sum of `refunds`. */
+  refunded: number;
 };
 
 const METHODS: PaymentMethod[] = ["cash", "card", "bkash", "nagad", "bank", "cheque", "other"];
 /** A sale payment written when the sale was posted (D86): not a later collection. */
-const atSaleSql = sql`(${salePayment.customerPaymentId} is null or ${salePayment.method} = 'advance')`;
+/** Paid when the sale was posted: not a later receipt (D88) and not a return credit (D96). */
+const atSaleSql = sql`((${salePayment.customerPaymentId} is null and ${salePayment.saleReturnId} is null) or ${salePayment.method} = 'advance')`;
 
 /**
  * D78/D88: Register Details by payment method (S22). Only for a register the caller may see: call
@@ -946,7 +995,7 @@ export async function registerPayments(
 ): Promise<RegisterPayments> {
   const db = getDb();
   const org = ctx.organization.id;
-  const [byMethod, byReceipt, [totals]] = await Promise.all([
+  const [byMethod, byReceipt, [totals], byRefund] = await Promise.all([
     db
       .select({
         method: salePayment.method,
@@ -970,11 +1019,27 @@ export async function registerPayments(
       .select({
         n: sql<string>`count(*)::text`,
         total: sql<string>`coalesce(sum(${sale.total}), 0)::text`,
-        paid: sql<string>`coalesce(sum((select coalesce(sum(p.amount), 0) from sale_payment p where p.sale_id = "sale"."id" and (p.customer_payment_id is null or p.method = 'advance'))), 0)::text`,
+        paid: sql<string>`coalesce(sum((select coalesce(sum(p.amount), 0) from sale_payment p where p.sale_id = "sale"."id" and ((p.customer_payment_id is null and p.sale_return_id is null) or p.method = 'advance'))), 0)::text`,
       })
       .from(sale)
       .where(and(eq(sale.organizationId, org), eq(sale.registerId, registerId))),
+    db
+      .select({
+        method: saleReturn.refundMethod,
+        amount: sql<string>`sum(${saleReturn.refundAmount})::text`,
+      })
+      .from(saleReturn)
+      .where(
+        and(
+          eq(saleReturn.organizationId, org),
+          eq(saleReturn.registerId, registerId),
+          gt(saleReturn.refundAmount, 0),
+        ),
+      )
+      .groupBy(saleReturn.refundMethod),
   ]);
+  const gotRefunds = new Map(byRefund.map((r) => [r.method as string, Number(r.amount)]));
+  const refunds = METHODS.map((method) => ({ method, amount: gotRefunds.get(method) ?? 0 }));
   const got = new Map(byMethod.map((r) => [r.method as string, Number(r.amount)]));
   const gotReceipts = new Map(byReceipt.map((r) => [r.method as string, Number(r.amount)]));
   const totalSales = Number(totals?.total ?? 0);
@@ -991,5 +1056,7 @@ export async function registerPayments(
     totalSales,
     paid,
     creditSales: totalSales - paid,
+    refunds,
+    refunded: refunds.reduce((a, r) => a + r.amount, 0),
   };
 }

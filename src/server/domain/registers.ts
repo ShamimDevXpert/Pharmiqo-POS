@@ -36,12 +36,16 @@ const cashSalesExpr = sql`coalesce((select sum(p.amount) from sale_payment p whe
  * (customer_payment_id set) are the same money and are left out of `cashSalesExpr`.
  */
 const cashReceiptsExpr = sql`coalesce((select sum(c.amount) from customer_payment c where c.register_id = "cash_register"."id" and c.method = 'cash'), 0)`;
+/** D96: cash paid back for sale returns out of this register. */
+const cashRefundsExpr = sql`coalesce((select sum(r.refund_amount) from sale_return r where r.register_id = "cash_register"."id" and r.refund_method = 'cash'), 0)`;
 /** Cash taken for sales in the shift, net of change (D63). */
 export const cashSalesSql = sql<number>`(${cashSalesExpr})::bigint`.mapWith(Number);
 /** Cash received from customers in the shift: dues collected and advances (D85, D88). */
 export const cashReceiptsSql = sql<number>`(${cashReceiptsExpr})::bigint`.mapWith(Number);
+/** Cash paid back for sale returns in the shift (D96). */
+export const cashRefundsSql = sql<number>`(${cashRefundsExpr})::bigint`.mapWith(Number);
 export const expectedCashSql =
-  sql<number>`("cash_register"."opening_cash" + ${cashSalesExpr} + ${cashReceiptsExpr})::bigint`.mapWith(
+  sql<number>`("cash_register"."opening_cash" + ${cashSalesExpr} + ${cashReceiptsExpr} - ${cashRefundsExpr})::bigint`.mapWith(
     Number,
   );
 
@@ -59,6 +63,8 @@ export type Register = {
   cashSales: number;
   /** Cash received from customers in the shift (D88). */
   cashReceipts: number;
+  /** D96: cash paid back for sale returns. */
+  cashRefunds: number;
   /** Open: what the drawer should hold now. Closed: what it should have held at closing. */
   expectedCash: number;
   closedByName: string | null;
@@ -86,6 +92,7 @@ const columns = {
   openingNote: cashRegister.openingNote,
   cashSales: cashSalesSql,
   cashReceipts: cashReceiptsSql,
+  cashRefunds: cashRefundsSql,
   liveExpected: expectedCashSql,
   storedExpected: cashRegister.expectedCash,
   closedByName: closer.name,

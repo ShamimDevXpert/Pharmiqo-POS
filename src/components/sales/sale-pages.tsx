@@ -1,5 +1,6 @@
 import { CustomerPaymentDialog } from "@/components/sales/customer-payment-dialog";
 import { canReceivePayments } from "@/server/domain/customer-payments";
+import { canReturnSales } from "@/server/domain/sale-returns";
 import Link from "next/link";
 import { Forbidden } from "@/components/forbidden";
 import { Receipt, type Paper } from "@/components/sales/receipt";
@@ -235,6 +236,11 @@ export async function ViewSalePage(props: { id: string }) {
             {t("sales.receipt.printA4")}
           </Link>
           <PrintButton />
+          {canReturnSales(ctx) && s.unitsReturned < s.unitsSold && (
+            <Link href={`/sales/${s.id}/return`} className={toolLink} data-action="sell-return">
+              {t("saleReturns.action")}
+            </Link>
+          )}
           {s.due > 0 && canReceivePayments(ctx) && (
             <CustomerPaymentDialog
               customer={{ id: s.customerId, name: s.customerName, due: 0, advance: 0 }}
@@ -356,7 +362,17 @@ export async function ViewSalePage(props: { id: string }) {
                   {s.payments.map((p) => (
                     <tr key={p.id} className="border-b border-line/70">
                       <th scope="row" className={`${td} text-left font-normal`}>
-                        {t(`payments.method.${p.method}`)}
+                        {p.method === "return_credit"
+                          ? t("saleReturns.creditMethod")
+                          : t(`payments.method.${p.method}`)}
+                        {p.returnRef && (
+                          <span className="block text-xs text-muted" data-payment="return">
+                            {t("saleReturns.creditFrom", {
+                              ref: p.returnRef,
+                              date: formatDisplayDate(p.paidOn),
+                            })}
+                          </span>
+                        )}
                         {p.receiptRef && (
                           <span className="block text-xs text-muted" data-payment="receipt">
                             {t(p.atSale ? "sales.payment.fromAdvance" : "sales.payment.later", {
@@ -402,6 +418,71 @@ export async function ViewSalePage(props: { id: string }) {
             </tbody>
           </table>
         </div>
+        {s.returns.length > 0 && (
+          <div className="mt-5">
+            <div
+              className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-blue-700"
+              role="group"
+              aria-label={t("saleReturns.section")}
+              tabIndex={0}
+            >
+              <table id="sale-returns" className="w-full min-w-[32rem] border-collapse text-sm">
+                <caption className="mb-2 text-left text-base font-semibold text-navy">
+                  {t("saleReturns.section")}
+                </caption>
+                <thead>
+                  <tr className="border-b border-line bg-slate-50 text-navy">
+                    <th scope="col" className={th}>
+                      {t("saleReturns.col.ref")}
+                    </th>
+                    <th scope="col" className={th}>
+                      {t("saleReturns.col.date")}
+                    </th>
+                    <th scope="col" className={`${th} text-right`}>
+                      {t("saleReturns.total")}
+                    </th>
+                    <th scope="col" className={`${th} text-right`}>
+                      {t("saleReturns.credit")}
+                    </th>
+                    <th scope="col" className={`${th} text-right`}>
+                      {t("saleReturns.refund")}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {s.returns.map((r) => (
+                    <tr key={r.id} className="border-b border-line/70">
+                      <th scope="row" className={`${td} text-left font-normal`}>
+                        <Link
+                          href={`/sales/returns/${r.id}`}
+                          className="text-blue-700 hover:underline"
+                        >
+                          {r.refNo}
+                        </Link>
+                      </th>
+                      <td className={td}>{formatDisplayDate(r.businessDate)}</td>
+                      <td className={`${td} text-right tabular-nums`}>{formatTaka(r.total)}</td>
+                      <td className={`${td} text-right tabular-nums`}>
+                        {formatTaka(r.creditAmount)}
+                      </td>
+                      <td className={`${td} text-right tabular-nums`}>
+                        {formatTaka(r.refundAmount)}
+                        {r.refundMethod && r.refundAmount > 0 && (
+                          <span className="block text-xs text-muted">
+                            {t(`payments.method.${r.refundMethod}`)}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-2 text-sm" data-figure="netAfterReturns">
+              {t("saleReturns.netAfter", { amount: formatTaka(s.total - s.returnedTotal) })}
+            </p>
+          </div>
+        )}
       </section>
     </div>
   );
@@ -486,8 +567,10 @@ export async function RegisterPaymentsPanel(props: { register: { id: string } })
     ["paid", "registers.pay.paid", p.paid],
     ["creditSales", "registers.pay.creditSales", p.creditSales],
     ["received", "registers.pay.received", p.received],
+    ["refunded", "registers.pay.refunded", p.refunded],
   ];
   const receipts = new Map(p.receipts.map((r) => [r.method as string, r.amount]));
+  const refunds = new Map(p.refunds.map((r) => [r.method as string, r.amount]));
   return (
     <section className={card} aria-labelledby="register-payments">
       <h2 id="register-payments" className="text-lg font-semibold text-navy">
@@ -509,6 +592,9 @@ export async function RegisterPaymentsPanel(props: { register: { id: string } })
               <th scope="col" className={`${th} text-right`}>
                 {t("registers.pay.collected")}
               </th>
+              <th scope="col" className={`${th} text-right`}>
+                {t("registers.pay.refunds")}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -522,6 +608,9 @@ export async function RegisterPaymentsPanel(props: { register: { id: string } })
                 </td>
                 <td data-received={m.method} className={`${td} text-right tabular-nums`}>
                   {receipts.has(m.method) ? formatTaka(receipts.get(m.method)!) : "—"}
+                </td>
+                <td data-refunded={m.method} className={`${td} text-right tabular-nums`}>
+                  {refunds.get(m.method) ? formatTaka(refunds.get(m.method)!) : "—"}
                 </td>
               </tr>
             ))}
