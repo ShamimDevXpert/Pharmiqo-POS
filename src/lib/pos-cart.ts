@@ -2,7 +2,7 @@
  * The POS cart (D66): pure functions, shared by the screen and its tests. Money and totals come
  * from `@/lib/sales`, the same arithmetic the server posts with.
  */
-import { parseTaka, type Poisha } from "@/lib/money";
+import { formatTaka, parseTaka, type Poisha } from "@/lib/money";
 import type { PaymentMethod } from "@/lib/payments";
 import { formatPercentBp, parsePercentBp } from "@/lib/percent";
 import type { Discount } from "@/lib/purchases";
@@ -52,6 +52,8 @@ export type CartCustomer = {
   groupDiscountBp: number;
   creditLimit: number | null;
   due: number;
+  /** D90: advance balance when the customer was chosen. Absent in carts kept before. */
+  advance?: number;
 };
 export type DraftKind = "draft" | "quotation" | "suspended";
 /** D80: the saved cart the POS opened; saving again updates it, selling marks it sold. */
@@ -246,7 +248,8 @@ export function stockShortfalls(cart: Cart): Record<string, number> {
 
 export type PaymentRow = {
   key: string;
-  method: PaymentMethod;
+  /** D87: "advance" spends the customer's advance balance. */
+  method: PaymentMethod | "advance";
   amount: string;
   reference: string;
   /** D84: the payment note of the row. Absent in rows kept before. */
@@ -286,13 +289,19 @@ export const PAYMENT_MESSAGES = {
   tooMany: `At most ${MAX_SALE_PAYMENTS} payments on one sale`,
   credit: "The sale is not fully paid. Choose a customer for a credit sale.",
   limit: "This would take the customer above their credit limit.",
+  advanceOnce: "Enter the advance once",
+  advanceNone: "Only a named customer with an advance balance can pay by advance.",
 } as const;
+
+/** D87: the message for an advance above the customer's balance. */
+export const advanceTooMuch = (balance: Poisha) =>
+  `The customer has only ${formatTaka(balance)} advance balance`;
 
 /** S17 summary: paying, change and balance for the rows as typed; and what stops the posting. */
 export function paymentSummary(
   total: Poisha,
   rows: PaymentRow[],
-  customer: Pick<CartCustomer, "isDefault" | "creditLimit" | "due">,
+  customer: Pick<CartCustomer, "isDefault" | "creditLimit" | "due" | "advance">,
 ): PaymentSummary {
   const errors: Record<string, string> = {};
   const tenders = rows.map((r) => {
@@ -310,6 +319,15 @@ export function paymentSummary(
   if (rows.length > MAX_SALE_PAYMENTS) errors.payments = PAYMENT_MESSAGES.tooMany;
   else if (tenders.filter((x) => x.method === "cash").length > 1) {
     errors.payments = PAYMENT_MESSAGES.cashOnce;
+  } else if (tenders.filter((x) => x.method === "advance").length > 1) {
+    errors.payments = PAYMENT_MESSAGES.advanceOnce;
+  }
+  const advanceRow = rows.find((r) => r.method === "advance");
+  if (advanceRow && !errors[advanceRow.key]) {
+    const balance = customer.isDefault ? 0 : (customer.advance ?? 0);
+    const wanted = tenders[rows.indexOf(advanceRow)]!.amount;
+    if (balance <= 0) errors[advanceRow.key] = PAYMENT_MESSAGES.advanceNone;
+    else if (wanted > balance) errors[advanceRow.key] = advanceTooMuch(balance);
   }
   if (Object.keys(errors).length) {
     return { paying, change: 0, balance: Math.max(total - paying, 0), errors };

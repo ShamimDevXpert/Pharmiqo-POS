@@ -349,6 +349,8 @@ export async function purchasePayments(
     ...figures({ ...p, paid: rows.reduce((n, r) => n + r.amount, 0) }),
     payments: rows.map((r) => ({
       ...r,
+      // Supplier rows are never "advance" (CHECK supplier_payment_method_supplier, 0017).
+      method: r.method as LedgerMethod,
       reversed: reversedIds.has(r.id),
       createdAt: r.createdAt.toISOString(),
     })),

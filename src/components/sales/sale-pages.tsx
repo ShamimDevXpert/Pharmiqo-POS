@@ -1,3 +1,5 @@
+import { CustomerPaymentDialog } from "@/components/sales/customer-payment-dialog";
+import { canReceivePayments } from "@/server/domain/customer-payments";
 import Link from "next/link";
 import { Forbidden } from "@/components/forbidden";
 import { Receipt, type Paper } from "@/components/sales/receipt";
@@ -228,6 +230,12 @@ export async function ViewSalePage(props: { id: string }) {
             {t("sales.receipt.printA4")}
           </Link>
           <PrintButton />
+          {s.due > 0 && canReceivePayments(ctx) && (
+            <CustomerPaymentDialog
+              customer={{ id: s.customerId, name: s.customerName, due: 0, advance: 0 }}
+              sale={{ id: s.id, invoiceNo: s.invoiceNo, due: s.due }}
+            />
+          )}
         </div>
       </div>
       <section className={card} aria-label={t("sales.title", { invoice: s.invoiceNo })}>
@@ -344,6 +352,14 @@ export async function ViewSalePage(props: { id: string }) {
                     <tr key={p.id} className="border-b border-line/70">
                       <th scope="row" className={`${td} text-left font-normal`}>
                         {t(`payments.method.${p.method}`)}
+                        {p.receiptRef && (
+                          <span className="block text-xs text-muted" data-payment="receipt">
+                            {t(p.atSale ? "sales.payment.fromAdvance" : "sales.payment.later", {
+                              ref: p.receiptRef,
+                              date: formatDisplayDate(p.paidOn),
+                            })}
+                          </span>
+                        )}
                       </th>
                       <td className={`${td} break-all`}>
                         {p.reference ?? "—"}
@@ -464,7 +480,9 @@ export async function RegisterPaymentsPanel(props: { register: { id: string } })
     ["totalSales", "registers.pay.totalSales", p.totalSales],
     ["paid", "registers.pay.paid", p.paid],
     ["creditSales", "registers.pay.creditSales", p.creditSales],
+    ["received", "registers.pay.received", p.received],
   ];
+  const receipts = new Map(p.receipts.map((r) => [r.method as string, r.amount]));
   return (
     <section className={card} aria-labelledby="register-payments">
       <h2 id="register-payments" className="text-lg font-semibold text-navy">
@@ -483,6 +501,9 @@ export async function RegisterPaymentsPanel(props: { register: { id: string } })
               <th scope="col" className={`${th} text-right`}>
                 {t("registers.pay.sell")}
               </th>
+              <th scope="col" className={`${th} text-right`}>
+                {t("registers.pay.collected")}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -493,6 +514,9 @@ export async function RegisterPaymentsPanel(props: { register: { id: string } })
                 </th>
                 <td data-method={m.method} className={`${td} text-right tabular-nums`}>
                   {formatTaka(m.amount)}
+                </td>
+                <td data-received={m.method} className={`${td} text-right tabular-nums`}>
+                  {receipts.has(m.method) ? formatTaka(receipts.get(m.method)!) : "—"}
                 </td>
               </tr>
             ))}

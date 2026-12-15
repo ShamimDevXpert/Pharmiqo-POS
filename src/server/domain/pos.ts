@@ -14,6 +14,7 @@ import {
   productPack,
   unit,
 } from "@/server/db/schema";
+import { contactAdvanceSql, contactDueSql } from "@/server/domain/advance";
 import { DomainError } from "@/server/domain/errors";
 import { productSearch } from "@/server/domain/products";
 import { currentRegister } from "@/server/domain/registers";
@@ -147,6 +148,8 @@ export type PosCustomer = {
   creditLimit: number | null;
   /** What the customer owes over all sales, poisha. */
   due: number;
+  /** D90: the customer's advance balance, poisha. */
+  advance: number;
 };
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -189,9 +192,8 @@ export async function posCustomers(
       groupName: customerGroup.name,
       groupDiscountBp: sql<number>`coalesce(${customerGroup.discountBp}, 0)`.mapWith(Number),
       creditLimit: contact.creditLimit,
-      due: sql<number>`coalesce((select sum(s.total - coalesce((select sum(p.amount) from sale_payment p where p.sale_id = s.id), 0)) from sale s where s.customer_id = "contact"."id"), 0)::bigint`.mapWith(
-        Number,
-      ),
+      due: contactDueSql.mapWith(Number),
+      advance: contactAdvanceSql.mapWith(Number),
     })
     .from(contact)
     .leftJoin(customerGroup, eq(customerGroup.id, contact.customerGroupId))

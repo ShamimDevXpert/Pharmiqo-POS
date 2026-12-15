@@ -8,6 +8,7 @@ import {
   MAX_SALE_TOTAL,
   MAX_SALE_UNIT_PRICE,
 } from "@/lib/sales";
+import { PAYMENT_METHODS } from "@/lib/payments";
 import { paymentMethod } from "@/lib/validation/payments";
 import { filterDate, idOrAll } from "@/lib/validation/purchases";
 
@@ -87,8 +88,12 @@ const SaleLine = z.object({
   discount: Discount,
 });
 
+/** D87: at a sale the customer's advance balance can pay too; it is not money handed over. */
+export const SALE_PAYMENT_METHODS = [...PAYMENT_METHODS, "advance"] as const;
+export type SalePaymentMethod = (typeof SALE_PAYMENT_METHODS)[number];
+
 const SalePayment = z.object({
-  method: paymentMethod,
+  method: z.enum(SALE_PAYMENT_METHODS, "Choose a payment method"),
   /** For cash: what the customer hands over; above what is due it becomes change. */
   amount: z
     .string("Amount is required")
@@ -165,6 +170,9 @@ export const SaleInput = z
   .superRefine((v, ctx) => {
     if (v.payments.filter((p) => p.method === "cash").length > 1) {
       ctx.addIssue({ code: "custom", path: ["payments"], message: "Enter the cash once" });
+    }
+    if (v.payments.filter((p) => p.method === "advance").length > 1) {
+      ctx.addIssue({ code: "custom", path: ["payments"], message: "Enter the advance once" });
     }
   });
 export type SaleInput = z.infer<typeof SaleInput>;
@@ -287,3 +295,29 @@ export const SaleListQuery = z.object({
   dir: z.enum(["asc", "desc"]).optional().default("desc"),
 });
 export type SaleListQuery = z.infer<typeof SaleListQuery>;
+
+/** D85/D86: money received from a named customer; with `saleId`, for that sale only. */
+export const CustomerPaymentInput = z.object({
+  customerId: z.uuid("Choose a customer"),
+  saleId: z
+    .uuid("Invalid sale")
+    .nullish()
+    .transform((v) => v ?? null),
+  amount: z
+    .string("Amount is required")
+    .trim()
+    .transform((v, ctx) => {
+      try {
+        const p = parseTaka(v);
+        if (p <= 0 || p > MAX_SALE_TOTAL) throw new RangeError();
+        return p;
+      } catch {
+        ctx.addIssue({ code: "custom", message: "Enter an amount above 0, at most 2 decimals" });
+        return z.NEVER;
+      }
+    }),
+  method: paymentMethod,
+  reference: optionalText(60),
+  note: optionalText(300),
+});
+export type CustomerPaymentInput = z.infer<typeof CustomerPaymentInput>;

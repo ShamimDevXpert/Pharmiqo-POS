@@ -16,12 +16,24 @@ export function Receipt({ sale: s, paper }: { sale: SaleView; paper: Paper }) {
   const rule = "my-2 border-t border-dashed border-black";
   const row = "flex items-baseline justify-between gap-3";
   const items = s.lines.reduce((a, l) => a + l.enteredQuantity, 0);
-  const payments = s.payments.map((p) => ({
-    key: p.id,
-    label: t("sales.receipt.paidBy", { method: t(`payments.method.${p.method}`) }),
-    // The cash row stores what was kept; the customer handed over the tendered amount.
-    amount: p.method === "cash" && s.cashTendered !== null ? s.cashTendered : p.amount,
-  }));
+  // Only what was paid at the sale: a reprint after a due is collected stays the same receipt
+  // (D73, D86). An advance spent from several customer payments is one line.
+  const atSale = s.payments.filter((p) => p.atSale);
+  const payments: { key: string; label: string; amount: number }[] = [];
+  for (const p of atSale) {
+    const same = p.method === "advance" ? payments.find((x) => x.key === "advance") : undefined;
+    if (same) {
+      same.amount += p.amount;
+      continue;
+    }
+    payments.push({
+      key: p.method === "advance" ? "advance" : p.id,
+      label: t("sales.receipt.paidBy", { method: t(`payments.method.${p.method}`) }),
+      // The cash row stores what was kept; the customer handed over the tendered amount.
+      amount: p.method === "cash" && s.cashTendered !== null ? s.cashTendered : p.amount,
+    });
+  }
+  const dueAtSale = s.total - atSale.reduce((a, p) => a + p.amount, 0);
   return (
     <article
       id="receipt"
@@ -188,11 +200,11 @@ export function Receipt({ sale: s, paper }: { sale: SaleView; paper: Paper }) {
             </dd>
           </div>
         )}
-        {s.due > 0 && (
+        {dueAtSale > 0 && (
           <div className={`${row} font-bold`}>
             <dt>{t("sales.receipt.due")}</dt>
             <dd className="tabular-nums" data-figure="due">
-              {formatTaka(s.due)}
+              {formatTaka(dueAtSale)}
             </dd>
           </div>
         )}

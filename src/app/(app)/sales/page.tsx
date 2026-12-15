@@ -19,7 +19,9 @@ import { t, type MessageKey } from "@/lib/i18n";
 import { formatTaka } from "@/lib/money";
 import type { PaymentMethod } from "@/lib/payments";
 import { SALE_PAYMENT_FILTERS, SaleListQuery } from "@/lib/validation/sales";
+import { CustomerPaymentDialog } from "@/components/sales/customer-payment-dialog";
 import { requireStaff } from "@/server/auth/page-guard";
+import { canReceivePayments } from "@/server/domain/customer-payments";
 import { canSeeSales, canSell } from "@/server/domain/sales";
 import { listSales, saleFilterOptions, type SalePaymentStatus } from "@/server/domain/sales-list";
 
@@ -61,6 +63,7 @@ export default async function SalesListPage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const ctx = await requireStaff();
+  const receive = canReceivePayments(ctx);
   if (!canSeeSales(ctx)) return <Forbidden />;
   const raw = await props.searchParams;
   const flat = Object.fromEntries(
@@ -362,6 +365,18 @@ export default async function SalesListPage(props: {
                         >
                           {t("saleList.invoiceA4")}
                         </Link>
+                        {receive && s.due > 0 && (
+                          <CustomerPaymentDialog
+                            compact
+                            customer={{
+                              id: s.customerId,
+                              name: s.customerName,
+                              due: 0,
+                              advance: 0,
+                            }}
+                            sale={{ id: s.id, invoiceNo: s.invoiceNo, due: s.due }}
+                          />
+                        )}
                       </div>
                     </td>
                     {COLUMNS.map((col) => (

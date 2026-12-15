@@ -963,6 +963,11 @@ function Counter(props: PosProps) {
                     cart.customer.due > 0
                       ? t("pos.customer.due", { due: formatTaka(cart.customer.due) })
                       : null,
+                    (cart.customer.advance ?? 0) > 0
+                      ? t("pos.customer.advance", {
+                          amount: formatTaka(cart.customer.advance ?? 0),
+                        })
+                      : null,
                     cart.customer.creditLimit !== null
                       ? t("pos.customer.limit", { limit: formatTaka(cart.customer.creditLimit) })
                       : null,

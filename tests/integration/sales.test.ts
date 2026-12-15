@@ -1374,6 +1374,8 @@ describe("posting a sale (M05.02)", () => {
       "bank",
       "cheque",
       "other",
+      // D87: advance spent at the sales of the shift (no customer payments in this file).
+      "advance",
     ]);
     for (const m of p.methods) expect(m.amount).toBe(want.get(m.method) ?? 0);
     expect(p.methods.find((m) => m.method === "cash")!.amount).toBeGreaterThan(0);

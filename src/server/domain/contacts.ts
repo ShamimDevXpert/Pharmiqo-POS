@@ -12,6 +12,7 @@ import { AuthError, type StaffContext } from "@/server/auth/context";
 import type { Permission } from "@/server/auth/permissions";
 import { getDb } from "@/server/db/client";
 import { auditEvent, contact, customerGroup } from "@/server/db/schema";
+import { contactAdvanceSql, contactDueSql } from "@/server/domain/advance";
 import { DomainError } from "@/server/domain/errors";
 
 export type Contact = {
@@ -188,7 +189,29 @@ export async function listContacts(
     .select({ n: count() })
     .from(contact)
     .where(and(...where));
-  return { items: flatten(rows), total: total?.n ?? 0, page: q.page, pageSize: q.pageSize };
+  const items: (Contact & { due?: number; advance?: number })[] = flatten(rows);
+  // D89/D90: a customer's due and advance balance, derived from sales and customer payments.
+  if (side === "customer" && items.length) {
+    const balances = await db
+      .select({
+        id: contact.id,
+        due: contactDueSql.mapWith(Number),
+        advance: contactAdvanceSql.mapWith(Number),
+      })
+      .from(contact)
+      .where(
+        inArray(
+          contact.id,
+          items.map((c) => c.id),
+        ),
+      );
+    const byId = new Map(balances.map((b) => [b.id, b]));
+    for (const c of items) {
+      c.due = byId.get(c.id)?.due ?? 0;
+      c.advance = byId.get(c.id)?.advance ?? 0;
+    }
+  }
+  return { items, total: total?.n ?? 0, page: q.page, pageSize: q.pageSize };
 }
 
 async function load(ctx: StaffContext, id: string): Promise<Contact> {

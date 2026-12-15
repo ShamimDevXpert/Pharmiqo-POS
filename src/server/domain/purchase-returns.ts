@@ -624,6 +624,8 @@ export async function getReturn(ctx: StaffContext, id: string): Promise<Purchase
     })),
     settlements: settlements.map((s) => ({
       ...s,
+      // Supplier rows are never "advance" (CHECK supplier_payment_method_supplier, 0017).
+      method: s.method as LedgerMethod,
       reversed: reversedIds.has(s.id),
       createdAt: s.createdAt.toISOString(),
     })),

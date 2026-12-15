@@ -16,6 +16,11 @@ export function saleReference(year: number, n: number): string {
   return `INV${year}/${String(n).padStart(4, "0")}`;
 }
 
+/** D85: CP2026/0001, a payment received from a customer. */
+export function customerPaymentReference(year: number, n: number): string {
+  return `CP${year}/${String(n).padStart(4, "0")}`;
+}
+
 /** D79: DR2026/0001 (draft), QT2026/0001 (quotation), SP2026/0001 (suspended sale). */
 export function draftReference(
   kind: "draft" | "quotation" | "suspended",
@@ -176,7 +181,8 @@ export function sellableQuantity(batches: SellableBatch[], today: string) {
   return { sellable, expired };
 }
 
-export type Tender = { method: PaymentMethod; amount: Poisha };
+/** D87: "advance" pays from the customer's advance balance; like card it gives no change. */
+export type Tender = { method: PaymentMethod | "advance"; amount: Poisha };
 export type Settlement = {
   /**
    * What each method really paid, cash first; the cash row is net of change. `index` is the

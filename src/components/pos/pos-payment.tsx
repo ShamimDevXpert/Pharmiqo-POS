@@ -59,6 +59,8 @@ export function PaymentDialog(props: Props) {
   }, []);
 
   const summary = paymentSummary(total, rows, customer);
+  // D87: a named customer's advance balance can pay.
+  const advance = customer.isDefault ? 0 : (customer.advance ?? 0);
   const blocked = Object.keys(summary.errors).length > 0;
   const shown = tried ? summary.errors : {};
 
@@ -68,7 +70,7 @@ export function PaymentDialog(props: Props) {
 
   function addRow() {
     if (rows.length >= MAX_SALE_PAYMENTS) return;
-    const used = new Set(rows.map((r) => r.method));
+    const used = new Set<string>(rows.map((r) => r.method));
     const method: PaymentMethod = used.has("cash")
       ? (PAYMENT_METHODS.find((m) => !used.has(m)) ?? "card")
       : "cash";
@@ -137,6 +139,11 @@ export function PaymentDialog(props: Props) {
       <p className="mt-1 text-sm text-muted">
         {customer.name}
         {customer.isDefault ? "" : ` (${customer.code})`}
+        {advance > 0 && (
+          <span id="pos-payment-advance" className="ml-2 font-semibold text-emerald-800">
+            {t("pos.payment.advanceBalance", { amount: formatTaka(advance) })}
+          </span>
+        )}
       </p>
 
       <div className="mt-4 grid gap-4 md:grid-cols-[1fr_16rem]">
@@ -184,13 +191,20 @@ export function PaymentDialog(props: Props) {
                       id={`${uid}-m-${r.key}`}
                       className={field}
                       value={r.method}
-                      onChange={(e) => change(r.key, { method: e.target.value as PaymentMethod })}
+                      onChange={(e) =>
+                        change(r.key, { method: e.target.value as PaymentRow["method"] })
+                      }
                     >
                       {PAYMENT_METHODS.map((m) => (
                         <option key={m} value={m}>
                           {t(`payments.method.${m}`)}
                         </option>
                       ))}
+                      {(advance > 0 || r.method === "advance") && (
+                        <option value="advance">
+                          {t("pos.payment.advanceOption", { amount: formatTaka(advance) })}
+                        </option>
+                      )}
                     </select>
                   </div>
                   <div>

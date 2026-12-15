@@ -893,6 +893,8 @@ export const paymentMethod = pgEnum("payment_method", [
   "other",
   // Not money: the value of a purchase return set against what the purchase owes (D49).
   "return_credit",
+  // Not money: a customer's advance balance spent on a sale (D87).
+  "advance",
 ]);
 
 /**
@@ -954,6 +956,7 @@ export const supplierPayment = pgTable(
       "supplier_payment_amount_sign",
       sql`${t.amount} <> 0 and (${t.reversesId} is null) = (${t.amount} > 0)`,
     ),
+    check("supplier_payment_method_supplier", sql`${t.method}::text <> 'advance'`),
     check(
       "supplier_payment_reference_present",
       sql`${t.reference} is null or btrim(${t.reference}) <> ''`,
@@ -1390,6 +1393,67 @@ export const saleAllocation = pgTable(
 );
 
 /**
+ * D85: money received from a named customer outside a sale (due collection, advance). Taken in the
+ * receiver's open register. Append-only (trigger in migration 0017). It pays due sales through
+ * `sale_payment` rows that point at it (D86); what it does not pay is advance balance (D90).
+ */
+export const customerPayment = pgTable(
+  "customer_payment",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id").notNull(),
+    registerId: uuid("register_id").notNull(),
+    customerId: uuid("customer_id").notNull(),
+    /** CP<year>/NNNN, per business. */
+    refNo: varchar("ref_no", { length: 20 }).notNull(),
+    method: paymentMethod("method").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    /** Calendar date the money was received (Asia/Dhaka). */
+    paidOn: date("paid_on", { mode: "string" }).notNull(),
+    reference: varchar("reference", { length: 60 }),
+    note: varchar("note", { length: 300 }),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("customer_payment_ref_uq").on(t.organizationId, t.refNo),
+    uniqueIndex("customer_payment_id_org_uq").on(t.id, t.organizationId),
+    index("customer_payment_customer_idx").on(t.organizationId, t.customerId, t.createdAt),
+    index("customer_payment_register_idx").on(t.registerId, t.method),
+    foreignKey({
+      name: "customer_payment_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "customer_payment_register_fk",
+      columns: [t.registerId, t.organizationId],
+      foreignColumns: [cashRegister.id, cashRegister.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "customer_payment_customer_fk",
+      columns: [t.customerId, t.organizationId],
+      foreignColumns: [contact.id, contact.organizationId],
+    }).onDelete("restrict"),
+    check("customer_payment_amount_positive", sql`${t.amount} > 0`),
+    check(
+      "customer_payment_method_money",
+      sql`${t.method}::text not in ('return_credit', 'advance')`,
+    ),
+    check(
+      "customer_payment_reference_present",
+      sql`${t.reference} is null or btrim(${t.reference}) <> ''`,
+    ),
+    check("customer_payment_note_present", sql`${t.note} is null or btrim(${t.note}) <> ''`),
+  ],
+);
+
+/**
  * Money received for a sale (D63). Append-only (trigger in migration 0014). A cash row is what
  * stayed in the drawer: the amount handed over less the change.
  */
@@ -1409,6 +1473,11 @@ export const salePayment = pgTable(
     reference: varchar("reference", { length: 60 }),
     /** D84: the payment note typed on this row. */
     note: varchar("note", { length: 200 }),
+    /**
+     * D86/D87: the customer payment this row spends (a due collected later, or advance used at the
+     * POS). Such rows are not new money in the drawer: the customer payment itself is (D88).
+     */
+    customerPaymentId: uuid("customer_payment_id"),
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
@@ -1434,6 +1503,16 @@ export const salePayment = pgTable(
       sql`${t.reference} is null or btrim(${t.reference}) <> ''`,
     ),
     check("sale_payment_note_present", sql`${t.note} is null or btrim(${t.note}) <> ''`),
+    index("sale_payment_customer_payment_idx").on(t.customerPaymentId),
+    foreignKey({
+      name: "sale_payment_customer_payment_fk",
+      columns: [t.customerPaymentId, t.organizationId],
+      foreignColumns: [customerPayment.id, customerPayment.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "sale_payment_advance_has_source",
+      sql`${t.method}::text <> 'advance' or ${t.customerPaymentId} is not null`,
+    ),
   ],
 );
 

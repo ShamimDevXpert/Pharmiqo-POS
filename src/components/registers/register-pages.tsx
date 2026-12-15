@@ -83,6 +83,7 @@ function Details({ r, canClose }: { r: Register; canClose: boolean }) {
   const money: [string, MessageKey, React.ReactNode][] = [
     ["opening", "registers.col.opening", formatTaka(r.openingCash)],
     ["cashSales", "registers.cashSales", formatTaka(r.cashSales)],
+    ["cashReceipts", "registers.cashReceipts", formatTaka(r.cashReceipts)],
     [
       "expected",
       r.status === "open" ? "registers.expected" : "registers.expectedAtClose",

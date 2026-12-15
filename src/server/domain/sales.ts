@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { businessDate } from "@/lib/dates";
+import { allocateOldestFirst } from "@/lib/customer-payments";
 import { formatTaka } from "@/lib/money";
 import type { PaymentMethod } from "@/lib/payments";
 import {
@@ -23,6 +24,7 @@ import {
   cashRegister,
   commissionAgent,
   contact,
+  customerPayment,
   customerGroup,
   documentSequence,
   product,
@@ -37,6 +39,7 @@ import {
   user,
 } from "@/server/db/schema";
 import { DomainError } from "@/server/domain/errors";
+import { advanceSources } from "@/server/domain/advance";
 import { idempotent, postStock, type StockEntry, type Tx } from "@/server/domain/stock";
 
 /** D65: sell at the counter. */
@@ -347,6 +350,33 @@ export async function postSale(
         if (err instanceof RangeError) throw invalid([{ path: "payments", message: err.message }]);
         throw err;
       }
+      // D87: the customer's advance balance, taken from the oldest payments first with the
+      // customer row locked, so two sales cannot spend the same advance.
+      const advanceAt = settlement.payments.findIndex((p) => p.method === "advance");
+      let advanceParts: { id: string; amount: number }[] = [];
+      if (advanceAt >= 0) {
+        const wanted = settlement.payments[advanceAt]!;
+        const path = `payments.${wanted.index}.amount`;
+        if (customer.isDefault) {
+          throw invalid([
+            { path, message: "Advance needs a named customer, not the Walk-in Customer" },
+          ]);
+        }
+        await tx
+          .select({ id: contact.id })
+          .from(contact)
+          .where(eq(contact.id, customer.id))
+          .for("update");
+        const sources = await advanceSources(tx, org, customer.id);
+        const { parts, rest } = allocateOldestFirst(sources, wanted.amount);
+        if (rest > 0) {
+          const balance = sources.reduce((a, x) => a + x.open, 0);
+          throw invalid([
+            { path, message: `The customer has only ${formatTaka(balance)} advance balance` },
+          ]);
+        }
+        advanceParts = parts;
+      }
       if (settlement.due > 0) {
         if (customer.isDefault) {
           throw invalid([
@@ -511,17 +541,22 @@ export async function postSale(
       await postStock(tx, ctx, mergeByBatch(stock));
       if (settlement.payments.length) {
         await tx.insert(salePayment).values(
-          settlement.payments.map((p) => ({
-            organizationId: org,
-            saleId: header.id,
-            registerId: register.id,
-            method: p.method,
-            amount: p.amount,
-            paidOn: today,
-            reference: input.payments[p.index]!.reference,
-            note: input.payments[p.index]!.note,
-            createdBy: ctx.user.id,
-          })),
+          settlement.payments.flatMap((p) => {
+            const row = {
+              organizationId: org,
+              saleId: header.id,
+              registerId: register.id,
+              method: p.method,
+              amount: p.amount,
+              paidOn: today,
+              reference: input.payments[p.index]!.reference,
+              note: input.payments[p.index]!.note,
+              createdBy: ctx.user.id,
+            };
+            // One row per customer payment the advance comes from (D87).
+            if (p.method !== "advance") return [row];
+            return advanceParts.map((a) => ({ ...row, amount: a.amount, customerPaymentId: a.id }));
+          }),
         );
       }
       if (draft) {
@@ -639,11 +674,15 @@ export type SaleView = {
   }[];
   payments: {
     id: string;
-    method: PaymentMethod;
+    method: PaymentMethod | "advance";
     amount: number;
     paidOn: string;
     reference: string | null;
     note: string | null;
+    /** D86: the customer payment (CP…) that paid it later; null when paid at the sale. */
+    receiptRef: string | null;
+    /** Paid when the sale was posted (receipts print only these, D73). */
+    atSale: boolean;
   }[];
 };
 
@@ -721,8 +760,10 @@ export async function getSale(ctx: StaffContext, id: string): Promise<SaleView> 
         paidOn: salePayment.paidOn,
         reference: salePayment.reference,
         note: salePayment.note,
+        receiptRef: customerPayment.refNo,
       })
       .from(salePayment)
+      .leftJoin(customerPayment, eq(customerPayment.id, salePayment.customerPaymentId))
       .where(eq(salePayment.saleId, id))
       .orderBy(asc(salePayment.createdAt), asc(salePayment.id)),
   ]);
@@ -761,7 +802,11 @@ export async function getSale(ctx: StaffContext, id: string): Promise<SaleView> 
           return a;
         }),
     })),
-    payments: payments.map((p) => ({ ...p, method: p.method as PaymentMethod })),
+    payments: payments.map((p) => ({
+      ...p,
+      method: p.method as PaymentMethod | "advance",
+      atSale: p.receiptRef === null || p.method === "advance",
+    })),
   };
 }
 
@@ -826,20 +871,28 @@ export async function registerSales(
 }
 
 export type RegisterPayments = {
-  /** Every method with its total, in a fixed order; methods not used show 0. */
-  methods: { method: PaymentMethod; amount: number }[];
+  /** Paid at the sales of this register, every method in a fixed order (0 when not used). */
+  methods: { method: PaymentMethod | "advance"; amount: number }[];
+  /** D88: money received from customers in this register (dues and advances), by method. */
+  receipts: { method: PaymentMethod; amount: number }[];
+  /** Sum of `receipts`. */
+  received: number;
   sales: number;
   totalSales: number;
+  /** Paid at the moment of sale (including advance spent). */
   paid: number;
-  /** Credit given in this shift: what the sales of the shift still owe. */
+  /** Credit given in this shift: what the sales of the shift did not have paid when made. */
   creditSales: number;
 };
 
 const METHODS: PaymentMethod[] = ["cash", "card", "bkash", "nagad", "bank", "cheque", "other"];
+/** A sale payment written when the sale was posted (D86): not a later collection. */
+const atSaleSql = sql`(${salePayment.customerPaymentId} is null or ${salePayment.method} = 'advance')`;
 
 /**
- * D78: Register Details by payment method (S22). Only for a register the caller may see: call it
- * after `getRegister`. Cash is what was kept (net of change), as in "cash expected".
+ * D78/D88: Register Details by payment method (S22). Only for a register the caller may see: call
+ * it after `getRegister`. Cash is what was kept (net of change), as in "cash expected". A due paid
+ * later is counted where it was received (`receipts`), never again with its sale.
  */
 export async function registerPayments(
   ctx: StaffContext,
@@ -847,7 +900,7 @@ export async function registerPayments(
 ): Promise<RegisterPayments> {
   const db = getDb();
   const org = ctx.organization.id;
-  const [byMethod, [totals]] = await Promise.all([
+  const [byMethod, byReceipt, [totals]] = await Promise.all([
     db
       .select({
         method: salePayment.method,
@@ -855,22 +908,39 @@ export async function registerPayments(
       })
       .from(salePayment)
       .innerJoin(sale, eq(sale.id, salePayment.saleId))
-      .where(and(eq(sale.organizationId, org), eq(salePayment.registerId, registerId)))
+      .where(and(eq(sale.organizationId, org), eq(salePayment.registerId, registerId), atSaleSql))
       .groupBy(salePayment.method),
+    db
+      .select({
+        method: customerPayment.method,
+        amount: sql<string>`sum(${customerPayment.amount})::text`,
+      })
+      .from(customerPayment)
+      .where(
+        and(eq(customerPayment.organizationId, org), eq(customerPayment.registerId, registerId)),
+      )
+      .groupBy(customerPayment.method),
     db
       .select({
         n: sql<string>`count(*)::text`,
         total: sql<string>`coalesce(sum(${sale.total}), 0)::text`,
-        paid: sql<string>`coalesce(sum((select coalesce(sum(p.amount), 0) from sale_payment p where p.sale_id = "sale"."id")), 0)::text`,
+        paid: sql<string>`coalesce(sum((select coalesce(sum(p.amount), 0) from sale_payment p where p.sale_id = "sale"."id" and (p.customer_payment_id is null or p.method = 'advance'))), 0)::text`,
       })
       .from(sale)
       .where(and(eq(sale.organizationId, org), eq(sale.registerId, registerId))),
   ]);
   const got = new Map(byMethod.map((r) => [r.method as string, Number(r.amount)]));
+  const gotReceipts = new Map(byReceipt.map((r) => [r.method as string, Number(r.amount)]));
   const totalSales = Number(totals?.total ?? 0);
   const paid = Number(totals?.paid ?? 0);
+  const receipts = METHODS.map((method) => ({ method, amount: gotReceipts.get(method) ?? 0 }));
   return {
-    methods: METHODS.map((method) => ({ method, amount: got.get(method) ?? 0 })),
+    methods: [...METHODS, "advance" as const].map((method) => ({
+      method,
+      amount: got.get(method) ?? 0,
+    })),
+    receipts,
+    received: receipts.reduce((a, r) => a + r.amount, 0),
     sales: Number(totals?.n ?? 0),
     totalSales,
     paid,

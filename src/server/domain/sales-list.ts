@@ -15,6 +15,7 @@ export type SaleListRow = {
   businessDate: string;
   soldAt: string;
   branchName: string;
+  customerId: string;
   customerName: string;
   customerMobile: string | null;
   paymentStatus: SalePaymentStatus;
@@ -52,7 +53,7 @@ function escapeLike(s: string): string {
  * D65 as a filter: those who see all sales see every sale at their locations, and everyone who
  * sells sees their own. Nobody else sees any.
  */
-function visible(ctx: StaffContext): SQL {
+export function saleVisible(ctx: StaffContext): SQL {
   const parts: SQL[] = [];
   if (canViewAllSales(ctx) && ctx.branches.length) {
     parts.push(
@@ -88,7 +89,7 @@ function paymentFilter(p: Exclude<SaleListQuery["payment"], "all">): SQL {
 export async function listSales(ctx: StaffContext, q: SaleListQuery, opts: { all?: boolean } = {}) {
   need(ctx);
   const db = getDb();
-  const where: SQL[] = [visible(ctx)];
+  const where: SQL[] = [saleVisible(ctx)];
   if (q.branch) where.push(eq(sale.branchId, q.branch));
   if (q.customer) where.push(eq(sale.customerId, q.customer));
   if (q.seller) where.push(eq(sale.soldBy, q.seller));
@@ -130,6 +131,7 @@ export async function listSales(ctx: StaffContext, q: SaleListQuery, opts: { all
       businessDate: sale.businessDate,
       soldAt: sale.soldAt,
       branchName: branch.name,
+      customerId: sale.customerId,
       customerName,
       customerMobile: contact.mobile,
       total: sale.total,
@@ -196,14 +198,14 @@ export async function saleFilterOptions(ctx: StaffContext) {
       .selectDistinct({ id: contact.id, name: customerName })
       .from(sale)
       .innerJoin(contact, eq(contact.id, sale.customerId))
-      .where(visible(ctx))
+      .where(saleVisible(ctx))
       .orderBy(customerName)
       .limit(500),
     db
       .selectDistinct({ id: user.id, name: user.name })
       .from(sale)
       .innerJoin(user, eq(user.id, sale.soldBy))
-      .where(visible(ctx))
+      .where(saleVisible(ctx))
       .orderBy(user.name)
       .limit(500),
     db

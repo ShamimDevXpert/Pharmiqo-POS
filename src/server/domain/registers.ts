@@ -30,11 +30,20 @@ const invalid = (path: string, message: string) =>
  * cash movement of the shift is added HERE and nowhere else, so that the details, the list and
  * the closing agree.
  */
-const cashSalesExpr = sql`coalesce((select sum(p.amount) from sale_payment p where p.register_id = "cash_register"."id" and p.method = 'cash'), 0)`;
+const cashSalesExpr = sql`coalesce((select sum(p.amount) from sale_payment p where p.register_id = "cash_register"."id" and p.method = 'cash' and p.customer_payment_id is null), 0)`;
+/**
+ * D88: cash received from customers outside a sale. The sale payments such a receipt writes
+ * (customer_payment_id set) are the same money and are left out of `cashSalesExpr`.
+ */
+const cashReceiptsExpr = sql`coalesce((select sum(c.amount) from customer_payment c where c.register_id = "cash_register"."id" and c.method = 'cash'), 0)`;
 /** Cash taken for sales in the shift, net of change (D63). */
 export const cashSalesSql = sql<number>`(${cashSalesExpr})::bigint`.mapWith(Number);
+/** Cash received from customers in the shift: dues collected and advances (D85, D88). */
+export const cashReceiptsSql = sql<number>`(${cashReceiptsExpr})::bigint`.mapWith(Number);
 export const expectedCashSql =
-  sql<number>`("cash_register"."opening_cash" + ${cashSalesExpr})::bigint`.mapWith(Number);
+  sql<number>`("cash_register"."opening_cash" + ${cashSalesExpr} + ${cashReceiptsExpr})::bigint`.mapWith(
+    Number,
+  );
 
 export type Register = {
   id: string;
@@ -48,6 +57,8 @@ export type Register = {
   openingNote: string | null;
   /** Cash taken for sales in the shift, net of change. */
   cashSales: number;
+  /** Cash received from customers in the shift (D88). */
+  cashReceipts: number;
   /** Open: what the drawer should hold now. Closed: what it should have held at closing. */
   expectedCash: number;
   closedByName: string | null;
@@ -74,6 +85,7 @@ const columns = {
   openingCash: cashRegister.openingCash,
   openingNote: cashRegister.openingNote,
   cashSales: cashSalesSql,
+  cashReceipts: cashReceiptsSql,
   liveExpected: expectedCashSql,
   storedExpected: cashRegister.expectedCash,
   closedByName: closer.name,

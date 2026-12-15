@@ -6,6 +6,7 @@ import {
   cartFigures,
   emptyCart,
   packQuantity,
+  advanceTooMuch,
   paymentSummary,
   presetPayments,
   refreshProducts,
@@ -390,6 +391,41 @@ describe("payment dialog figures (D67)", () => {
       paymentSummary(22500, [pay("cash", "225")], named({ creditLimit: 100, due: 500 })).errors,
     ).toEqual({});
     expect(paymentSummary(0, [], walkIn)).toEqual({ paying: 0, change: 0, balance: 0, errors: {} });
+  });
+});
+
+describe("advance at the POS (D87)", () => {
+  it("pays up to the customer's balance, like card it gives no change", () => {
+    const rich = named({ advance: 3000 });
+    expect(paymentSummary(5000, [pay("advance", "30"), pay("cash", "50")], rich)).toEqual({
+      paying: 8000,
+      change: 3000,
+      balance: 0,
+      errors: {},
+    });
+    expect(paymentSummary(2000, [pay("advance", "20")], rich).errors).toEqual({});
+    expect(paymentSummary(5000, [pay("advance", "30.01")], rich).errors).toEqual({
+      advance: advanceTooMuch(3000),
+    });
+    expect(paymentSummary(2000, [pay("advance", "25")], rich).errors).toEqual({
+      payments: PAYMENT_MESSAGES.tooMuch,
+    });
+  });
+
+  it("needs a named customer with a balance, and is entered once", () => {
+    expect(paymentSummary(1000, [pay("advance", "10")], walkIn).errors).toEqual({
+      advance: PAYMENT_MESSAGES.advanceNone,
+    });
+    expect(paymentSummary(1000, [pay("advance", "10")], named()).errors).toEqual({
+      advance: PAYMENT_MESSAGES.advanceNone,
+    });
+    expect(
+      paymentSummary(
+        2000,
+        [pay("advance", "10", "a1"), pay("advance", "10", "a2")],
+        named({ advance: 5000 }),
+      ).errors,
+    ).toEqual({ payments: PAYMENT_MESSAGES.advanceOnce });
   });
 });
 

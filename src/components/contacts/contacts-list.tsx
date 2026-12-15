@@ -21,7 +21,9 @@ import { businessDate, formatDisplayDate } from "@/lib/dates";
 import { t, type MessageKey } from "@/lib/i18n";
 import { formatTaka } from "@/lib/money";
 import { ContactListQuery, type ContactSide } from "@/lib/validation/contacts";
+import { CustomerPaymentDialog } from "@/components/sales/customer-payment-dialog";
 import { requireStaff } from "@/server/auth/page-guard";
+import { canReceivePayments } from "@/server/domain/customer-payments";
 import { customerGroupOptions, listContacts } from "@/server/domain/contacts";
 import { canPaySuppliers, supplierDues } from "@/server/domain/supplier-payments";
 
@@ -40,7 +42,7 @@ const SUPPLIER_COLS: Col[] = [
   { key: "status", labelKey: "contacts.col.status", sort: null },
 ];
 const DUE_COL: Col = { key: "purchaseDue", labelKey: "contacts.col.purchaseDue", sort: null };
-const MONEY_COLS = new Set(["creditLimit", "purchaseDue"]);
+const MONEY_COLS = new Set(["creditLimit", "purchaseDue", "saleDue", "advance"]);
 const CUSTOMER_COLS: Col[] = [
   { key: "code", labelKey: "contacts.col.code", sort: "code" },
   { key: "name", labelKey: "contacts.col.name", sort: "name" },
@@ -48,6 +50,8 @@ const CUSTOMER_COLS: Col[] = [
   { key: "email", labelKey: "contacts.col.email", sort: "email" },
   { key: "tax", labelKey: "contacts.col.tax", sort: null },
   { key: "creditLimit", labelKey: "contacts.col.creditLimit", sort: "creditLimit" },
+  { key: "saleDue", labelKey: "contacts.col.saleDue", sort: null },
+  { key: "advance", labelKey: "contacts.col.advance", sort: null },
   { key: "payTerm", labelKey: "contacts.col.payTerm", sort: null },
   { key: "group", labelKey: "contacts.col.group", sort: null },
   { key: "added", labelKey: "contacts.col.added", sort: "added" },
@@ -91,6 +95,8 @@ export async function ContactsList(props: {
       )
     : new Map<string, number>();
   const mayPay = showDue && canPaySuppliers(ctx);
+  // D89: customer payments are received at one's own open register.
+  const mayReceive = side === "customer" && canReceivePayments(ctx);
   const today = formatDisplayDate(businessDate(new Date()));
   const COLUMNS =
     side === "supplier" ? (showDue ? [...SUPPLIER_COLS, DUE_COL] : SUPPLIER_COLS) : CUSTOMER_COLS;
@@ -326,6 +332,8 @@ export async function ContactsList(props: {
                     c.creditLimit === null ? t("contacts.noLimit") : formatTaka(c.creditLimit),
                   payTerm: payTermText(c.payTermValue, c.payTermUnit),
                   purchaseDue: formatTaka(dues.get(c.id) ?? 0),
+                  saleDue: c.isDefault ? "—" : formatTaka(c.due ?? 0),
+                  advance: c.isDefault ? "—" : formatTaka(c.advance ?? 0),
                   group: c.customerGroupName,
                   added: <span className="tabular-nums">{addedOn(c.createdAt)}</span>,
                   address: c.address,
@@ -366,6 +374,17 @@ export async function ContactsList(props: {
                             kind="supplier"
                             due={dues.get(c.id) ?? 0}
                             today={today}
+                          />
+                        )}
+                        {mayReceive && !c.isDefault && (
+                          <CustomerPaymentDialog
+                            compact
+                            customer={{
+                              id: c.id,
+                              name: c.displayName,
+                              due: c.due ?? 0,
+                              advance: c.advance ?? 0,
+                            }}
                           />
                         )}
                         {manage && (

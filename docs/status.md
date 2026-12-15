@@ -34,7 +34,8 @@ Kickoff 14-12-2026 (Asia/Dhaka). Baseline commit `ace8f6d` (README only). Branch
 | M05.03 POS screen                         | PASS (pushed; CI green on 40a96ba)                   | docs/qa/M05.03.md   | 4ccb88f     | 15-12-2026 |
 | M05.04 Receipts                           | PASS (pushed; CI green on 40a96ba)                   | docs/qa/M05.04.md   | 94dc134     | 15-12-2026 |
 | M05.05 All sales list, register payments  | PASS (pushed; CI green on 40a96ba)                   | docs/qa/M05.05.md   | f84f9b8     | 15-12-2026 |
-| M05.06 Drafts, quotations, suspend, notes | PASS                                                 | docs/qa/M05.06.md   | this commit | 15-12-2026 |
+| M05.06 Drafts, quotations, suspend, notes | PASS (pushed; CI green on ad47ad7)                   | docs/qa/M05.06.md   | b90f18a     | 15-12-2026 |
+| M05.07 Customer payments: dues, advance   | PASS                                                 | docs/qa/M05.07.md   | this commit | 15-12-2026 |
 
 Tracker note (14-12-2026): this file was not updated between M01.01 and M01.GATE; each slice's own QA doc
 was kept, and the table above was back-filled from those docs and the commit log. It is now updated per step.

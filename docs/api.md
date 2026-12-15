@@ -227,3 +227,14 @@ A saved cart is a draft (`DR<year>/NNNN`), a quotation (`QT<year>/NNNN`) or a su
 - `POST /api/v1/sales` also takes `draftId` (the opened saved cart; it is marked sold with the sale in the same transaction, `404 DRAFT_NOT_FOUND` / `409 DRAFT_SOLD` / `409 DRAFT_OTHER_BRANCH`), `staffNote` (max 300, never printed) and `payments[].note` (max 200) (D84). `Sale` gains `staffNote`, `draftRef` and `payments[].note`.
 
 Quotation print page (not an API): `/sales/drafts/{id}/print?paper=80mm|a4` for quotations the caller may see; framed by the site itself only, like the receipt page (D76, D83).
+
+## Customer payments (M05.07)
+
+Money received from a named customer outside a sale (D85). It is taken in the caller's own open register; due and advance balance are always derived (D90).
+
+- `POST /api/v1/customer-payments` (`pos.sell`, header `Idempotency-Key`) `{customerId, saleId?, amount, method: cash|card|bkash|nagad|bank|cheque|other, reference?, note?}` → `201 {id, refNo: "CP<year>/NNNN", amount, method, paid: [{saleId, invoiceNo, amount}], toAdvance, due, advance}` (replay `200`). Without `saleId` it pays the customer's due sales oldest first and keeps the rest as advance (D86); with `saleId` it pays that sale only.
+  - `409 REGISTER_REQUIRED`; `403 BRANCH_ACCESS`; `404 NOT_FOUND` a sale the caller may not open; `409 SALE_PAID`; `422 customerId` (Walk-in Customer, a supplier, another business); `422 saleId` another customer's sale; `422 amount` more than the sale's due; `409 IDEMPOTENCY_KEY_REUSED`.
+- `POST /api/v1/sales` accepts `payments[].method = "advance"` (once, named customer, at most the balance; `422 payments.N.amount` otherwise). It is spent from the oldest customer payments first (D87).
+- `Sale.payments[]` gains `receiptRef` (the CP number) and `atSale` (paid when the sale was posted). Receipts print only `atSale` payments, so a reprint stays the same.
+- `GET /api/v1/pos/customers` and `GET /api/v1/contacts?side=customer` items gain `advance` (and `due` for contacts).
+- `GET /api/v1/registers/current` and register views gain `cashReceipts`; `expectedCash` = opening + cash at sales + cash receipts (D88).
