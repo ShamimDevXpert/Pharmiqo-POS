@@ -7,7 +7,8 @@ import { POST as postClose } from "@/app/api/v1/registers/[id]/close/route";
 import { GET as getCurrent } from "@/app/api/v1/registers/current/route";
 import { POST as postOpen } from "@/app/api/v1/registers/route";
 import { GET as getSaleRoute } from "@/app/api/v1/sales/[id]/route";
-import { POST as postSaleRoute } from "@/app/api/v1/sales/route";
+import { GET as exportSalesRoute } from "@/app/api/v1/sales/export/route";
+import { GET as listSalesRoute, POST as postSaleRoute } from "@/app/api/v1/sales/route";
 import { POST as postUnit } from "@/app/api/v1/units/route";
 import { businessDate } from "@/lib/dates";
 import { loadStaffContext } from "@/server/auth/context";
@@ -15,7 +16,7 @@ import { SYSTEM_ROLES } from "@/server/auth/permissions";
 import { createStaff } from "@/server/auth/staff";
 import { branch, organization, role, rolePermission } from "@/server/db/schema";
 import { ensureOrganization } from "@/server/domain/organization";
-import { registerSales, type SaleView } from "@/server/domain/sales";
+import { registerPayments, registerSales, type SaleView } from "@/server/domain/sales";
 import { authPost, cookieFrom, freshIp } from "../support/auth-http";
 import { openTestDb, resetTestDatabase } from "../support/db";
 
@@ -1170,5 +1171,225 @@ describe("posting a sale (M05.02)", () => {
     ).map((r) => Number(r.invoice_no.split("/")[1]));
     expect(numbers).toEqual(numbers.map((_, i) => i + 1));
     expect(numbers.length).toBeGreaterThan(15);
+  });
+  it("D77 the sales list: who sees what, filters, sort, pages, totals and exports", async () => {
+    type Row = {
+      id: string;
+      invoiceNo: string;
+      total: number;
+      paid: number;
+      due: number;
+      paymentStatus: string;
+      methods: string[];
+      items: number;
+      soldByName: string;
+      customerName: string;
+    };
+    type List = {
+      items: Row[];
+      total: number;
+      grandTotal: number;
+      paidTotal: number;
+      dueTotal: number;
+    };
+    const list = (who: string | undefined, query = "") =>
+      listSalesRoute(req("GET", `/api/v1/sales${query}`, { who }), noParams);
+    const listed = async (who: string, query = "") => {
+      const res = await list(who, query);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return (await res.json()) as List;
+    };
+    const ids = async (where: ReturnType<typeof sql>) =>
+      (await sql<{ id: string }[]>`select s.id from sale s where ${where}`).map((r) => r.id).sort();
+    const all = async (who: string, query = "") => {
+      const first = await listed(who, `?pageSize=100${query ? `&${query}` : ""}`);
+      const out = [...first.items];
+      for (let page = 2; out.length < first.total; page++) {
+        out.push(
+          ...(await listed(who, `?pageSize=100&page=${page}${query ? `&${query}` : ""}`)).items,
+        );
+      }
+      return { ...first, items: out };
+    };
+
+    // A cashier sees only their own sales; a manager every sale at their locations plus their own;
+    // a manager of another location and another business see none of these.
+    const cashier = await all("cashier_a");
+    expect(cashier.items.map((r) => r.id).sort()).toEqual(
+      await ids(sql`s.sold_by = ${userIds.cashier_a!}`),
+    );
+    expect(cashier.total).toBeGreaterThan(5);
+    const manager = await all("manager_a");
+    expect(manager.items.map((r) => r.id).sort()).toEqual(
+      await ids(
+        sql`s.organization_id = (select organization_id from sale where sold_by = ${userIds.cashier_a!} limit 1)`,
+      ),
+    );
+    const a2 = await all("manager_a2");
+    expect(a2.items.map((r) => r.id).sort()).toEqual(
+      await ids(sql`s.branch_id = ${branches.A2!} or s.sold_by = ${userIds.manager_a2!}`),
+    );
+    expect(
+      (await listed("owner_b")).items.every((r) => !manager.items.some((m) => m.id === r.id)),
+    ).toBe(true);
+    expect(await code(await list("viewer_a"), 403)).toBe("FORBIDDEN");
+    expect(await code(await list(undefined), 401)).toBe("UNAUTHENTICATED");
+    expect(await code(await list("owner_a", "?payment=nope"), 422)).toBe("VALIDATION");
+    expect(await code(await list("owner_a", "?branch=not-an-id"), 422)).toBe("VALIDATION");
+
+    // Figures of each row agree with the payments; status follows from them.
+    const pays = new Map(
+      (
+        await sql<{ id: string; paid: string; methods: string | null; items: string }[]>`
+          select s.id,
+            coalesce((select sum(amount) from sale_payment p where p.sale_id = s.id), 0) paid,
+            (select string_agg(distinct method::text, ',') from sale_payment p where p.sale_id = s.id) methods,
+            (select sum(entered_quantity) from sale_line l where l.sale_id = s.id) items
+          from sale s`
+      ).map((r) => [r.id, r]),
+    );
+    for (const r of manager.items) {
+      const p = pays.get(r.id)!;
+      expect([r.paid, r.due, r.items]).toEqual([
+        Number(p.paid),
+        r.total - Number(p.paid),
+        Number(p.items),
+      ]);
+      expect([...r.methods].sort()).toEqual((p.methods ?? "").split(",").filter(Boolean).sort());
+      expect(r.paymentStatus).toBe(r.due <= 0 ? "paid" : r.paid > 0 ? "partial" : "due");
+    }
+    expect(manager.grandTotal).toBe(manager.items.reduce((a, r) => a + r.total, 0));
+    expect(manager.paidTotal).toBe(manager.items.reduce((a, r) => a + r.paid, 0));
+    expect(manager.dueTotal).toBe(manager.grandTotal - manager.paidTotal);
+
+    // Payment status filters split the list exactly.
+    const byStatus = async (status: string) =>
+      (await all("manager_a", `payment=${status}`)).items.map((r) => r.id).sort();
+    for (const status of ["paid", "partial", "due"]) {
+      expect(await byStatus(status)).toEqual(
+        manager.items
+          .filter((r) => r.paymentStatus === status)
+          .map((r) => r.id)
+          .sort(),
+      );
+    }
+    expect(manager.items.some((r) => r.paymentStatus === "due")).toBe(true);
+    expect(manager.items.some((r) => r.paymentStatus === "paid")).toBe(true);
+
+    // Customer, seller and location filters; dates are business dates.
+    const limited = await all("manager_a", `customer=${customers.limited}`);
+    expect(limited.items.map((r) => r.id).sort()).toEqual(
+      await ids(sql`s.customer_id = ${customers.limited!}`),
+    );
+    expect(limited.total).toBeGreaterThan(0);
+    const bySeller = await all("manager_a", `seller=${userIds.cashier_a}`);
+    expect(bySeller.items.map((r) => r.id).sort()).toEqual(cashier.items.map((r) => r.id).sort());
+    expect(bySeller.items.every((r) => r.soldByName === "cashier_a")).toBe(true);
+    const atA2 = await all("manager_a", `branch=${branches.A2}`);
+    expect(atA2.items.map((r) => r.id).sort()).toEqual(
+      await ids(sql`s.branch_id = ${branches.A2!}`),
+    );
+    const fromDates = await all("manager_a", `from=${day(0)}&to=${day(0)}`);
+    expect(fromDates.items.map((r) => r.id).sort()).toEqual(
+      await ids(
+        sql`s.business_date = ${TODAY}::date and s.organization_id = (select organization_id from sale where sold_by = ${userIds.cashier_a!} limit 1)`,
+      ),
+    );
+    expect((await listed("manager_a", `?from=${day(1)}`)).total).toBe(0);
+    expect((await listed("manager_a", `?to=${day(-1)}`)).total).toBe(
+      (
+        await ids(
+          sql`s.business_date < ${TODAY}::date and s.organization_id = (select organization_id from sale where sold_by = ${userIds.cashier_a!} limit 1)`,
+        )
+      ).length,
+    );
+    expect((await listed("manager_a", `?from=${day(-3)}&to=${day(0)}`)).total).toBe(
+      fromDates.total + (await listed("manager_a", `?from=${day(-3)}&to=${day(-1)}`)).total,
+    );
+    // A date typed as shown on screen works too.
+    const shown = `${TODAY.slice(8, 10)}-${TODAY.slice(5, 7)}-${TODAY.slice(0, 4)}`;
+    expect((await listed("manager_a", `?from=${shown}&to=${shown}`)).total).toBe(fromDates.total);
+
+    // Search by invoice number finds that sale alone.
+    const one = manager.items[3]!;
+    const found = await listed("manager_a", `?q=${encodeURIComponent(one.invoiceNo)}`);
+    expect(found.items.map((r) => r.id)).toEqual([one.id]);
+
+    // Sorting and pages.
+    const byTotal = await all("manager_a", "sort=total&dir=asc");
+    const totals = byTotal.items.map((r) => r.total);
+    expect(totals).toEqual([...totals].sort((a, b) => a - b));
+    const page1 = await listed("manager_a", "?pageSize=10&page=1");
+    const page2 = await listed("manager_a", "?pageSize=10&page=2");
+    expect(page1.items).toHaveLength(10);
+    expect(
+      page2.items.map((r) => r.id).filter((id) => page1.items.some((r) => r.id === id)),
+    ).toEqual([]);
+    expect(page1.total).toBe(manager.total);
+    // Latest first by default.
+    const dates = (await all("manager_a")).items.map((r) => r.id);
+    expect(dates).toEqual(manager.items.map((r) => r.id));
+
+    // Exports carry the same rows: CSV and Excel.
+    const csv = await exportSalesRoute(
+      req("GET", `/api/v1/sales/export?format=csv&seller=${userIds.cashier_a}`, {
+        who: "manager_a",
+      }),
+      noParams,
+    );
+    expect(csv.status).toBe(200);
+    expect(csv.headers.get("content-type")).toContain("text/csv");
+    const text = await csv.text();
+    const lines = text.trim().split(/\r?\n/);
+    expect(lines[0]).toContain("Invoice No");
+    expect(lines[0]).toContain("Payment Status");
+    expect(lines).toHaveLength(cashier.total + 1);
+    expect(text).toContain(cashier.items[0]!.invoiceNo);
+    const xlsx = await exportSalesRoute(
+      req("GET", "/api/v1/sales/export?format=xlsx", { who: "cashier_a" }),
+      noParams,
+    );
+    expect(xlsx.headers.get("content-type")).toContain("spreadsheetml");
+    expect((await xlsx.arrayBuffer()).byteLength).toBeGreaterThan(100);
+    expect(
+      await code(
+        await exportSalesRoute(req("GET", "/api/v1/sales/export", { who: "viewer_a" }), noParams),
+        403,
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  it("D78 register details by payment method agree with the payments of the shift", async () => {
+    const ctx = (await loadStaffContext(new Headers({ cookie: cookies.cashier_a! }), undefined))!;
+    const id = registers.cashier_a!;
+    const p = await registerPayments(ctx, id);
+    const rows = await sql<{ method: string; amount: string }[]>`
+      select method::text, sum(amount) amount from sale_payment where register_id = ${id} group by method`;
+    const want = new Map(rows.map((r) => [r.method, Number(r.amount)]));
+    expect(p.methods.map((m) => m.method)).toEqual([
+      "cash",
+      "card",
+      "bkash",
+      "nagad",
+      "bank",
+      "cheque",
+      "other",
+    ]);
+    for (const m of p.methods) expect(m.amount).toBe(want.get(m.method) ?? 0);
+    expect(p.methods.find((m) => m.method === "cash")!.amount).toBeGreaterThan(0);
+    const [t] = await sql<{ n: string; total: string; paid: string }[]>`
+      select count(*) n, sum(total) total,
+        sum(coalesce((select sum(amount) from sale_payment p where p.sale_id = s.id), 0)) paid
+      from sale s where s.register_id = ${id}`;
+    expect(p).toMatchObject({
+      sales: Number(t!.n),
+      totalSales: Number(t!.total),
+      paid: Number(t!.paid),
+      creditSales: Number(t!.total) - Number(t!.paid),
+    });
+    expect(p.creditSales).toBeGreaterThan(0);
+    // Another business's register shows nothing of this one.
+    const other = (await loadStaffContext(new Headers({ cookie: cookies.owner_b! }), undefined))!;
+    expect((await registerPayments(other, id)).sales).toBe(0);
   });
 });

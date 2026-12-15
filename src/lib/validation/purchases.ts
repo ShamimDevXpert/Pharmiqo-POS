@@ -189,7 +189,7 @@ export const ReceivePurchaseInput = z.object({
 });
 
 /** A list filter date: DD-MM-YYYY as typed, or ISO; "" = no limit. */
-const filterDate = z
+export const filterDate = z
   .string()
   .trim()
   .optional()
@@ -204,7 +204,7 @@ const filterDate = z
       return z.NEVER;
     }
   });
-const idOrAll = (message: string) =>
+export const idOrAll = (message: string) =>
   z
     .string()
     .optional()

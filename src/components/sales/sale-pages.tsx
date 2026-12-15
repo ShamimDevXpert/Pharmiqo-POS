@@ -9,7 +9,13 @@ import { formatTaka } from "@/lib/money";
 import { formatPercentBp } from "@/lib/percent";
 import { requireStaff } from "@/server/auth/page-guard";
 import { DomainError } from "@/server/domain/errors";
-import { canSeeSales, getSale, registerSales, type SaleView } from "@/server/domain/sales";
+import {
+  canSeeSales,
+  getSale,
+  registerPayments,
+  registerSales,
+  type SaleView,
+} from "@/server/domain/sales";
 import { idOr404 } from "@/server/http/ids";
 
 const card =
@@ -435,6 +441,67 @@ export async function RegisterSales(props: { register: { id: string; branchId: s
           {t("registers.salesShown", { shown: String(items.length), total: String(total) })}
         </p>
       )}
+    </section>
+  );
+}
+
+/** D78: Register Details by payment method, with the shift's sales and credit (S22). */
+export async function RegisterPaymentsPanel(props: { register: { id: string } }) {
+  const ctx = await requireStaff();
+  const p = await registerPayments(ctx, props.register.id);
+  const totals: [string, MessageKey, number][] = [
+    ["totalSales", "registers.pay.totalSales", p.totalSales],
+    ["paid", "registers.pay.paid", p.paid],
+    ["creditSales", "registers.pay.creditSales", p.creditSales],
+  ];
+  return (
+    <section className={card} aria-labelledby="register-payments">
+      <h2 id="register-payments" className="text-lg font-semibold text-navy">
+        {t("registers.pay.title")}
+      </h2>
+      <p className="mt-0.5 text-sm text-muted">
+        {t("registers.pay.hint", { count: String(p.sales) })}
+      </p>
+      <div className="mt-3 grid gap-4 lg:grid-cols-2">
+        <table id="register-methods" className="w-full border-collapse text-sm">
+          <thead>
+            <tr className="border-b border-line bg-slate-50 text-navy">
+              <th scope="col" className={th}>
+                {t("registers.pay.method")}
+              </th>
+              <th scope="col" className={`${th} text-right`}>
+                {t("registers.pay.sell")}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {p.methods.map((m) => (
+              <tr key={m.method} className="border-b border-line/70">
+                <th scope="row" className={`${td} text-left font-normal`}>
+                  {t(`payments.method.${m.method}`)}
+                </th>
+                <td data-method={m.method} className={`${td} text-right tabular-nums`}>
+                  {formatTaka(m.amount)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <table id="register-totals" className="h-fit w-full border-collapse text-sm">
+          <tbody>
+            {totals.map(([key, label, value]) => (
+              <tr key={key} className="border-b border-line/70">
+                <th scope="row" className={`${td} text-left font-semibold`}>
+                  {t(label)}
+                </th>
+                <td data-figure={key} className={`${td} text-right font-semibold tabular-nums`}>
+                  {formatTaka(value)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

@@ -125,6 +125,12 @@ const NAV: (NavLink | NavGroup)[] = [
     labelKey: "nav.sell",
     icon: "sell",
     children: [
+      {
+        href: "/sales",
+        labelKey: "nav.allSales",
+        icon: "salesList",
+        permission: ["pos.sell", "sales.view"],
+      },
       { href: "/pos", labelKey: "nav.pos", icon: "pos", permission: "pos.sell" },
       {
         href: "/registers/current",

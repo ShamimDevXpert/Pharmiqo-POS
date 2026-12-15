@@ -4,7 +4,7 @@ import { Forbidden } from "@/components/forbidden";
 import { CloseRegisterButton, OpenRegisterForm } from "@/components/registers/register-forms";
 import { ListPager, listLinker, SortHeaders, type ListColumn } from "@/components/stock/list-parts";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
-import { RegisterSales } from "@/components/sales/sale-pages";
+import { RegisterPaymentsPanel, RegisterSales } from "@/components/sales/sale-pages";
 import { PrintButton } from "@/components/ui/print-button";
 import { formatDisplayDateTime } from "@/lib/dates";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -171,6 +171,7 @@ export async function CurrentRegisterPage(props: { saved?: string }) {
       {r ? (
         <>
           <Details r={r} canClose />
+          <RegisterPaymentsPanel register={r} />
           <RegisterSales register={r} />
         </>
       ) : ctx.branches.length === 0 ? (
@@ -234,6 +235,7 @@ export async function ViewRegisterPage(props: { id: string; saved?: string }) {
         </p>
       )}
       <Details r={r} canClose={canClose} />
+      <RegisterPaymentsPanel register={r} />
       <RegisterSales register={r} />
     </div>
   );

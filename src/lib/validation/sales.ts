@@ -9,6 +9,7 @@ import {
   MAX_SALE_UNIT_PRICE,
 } from "@/lib/sales";
 import { paymentMethod } from "@/lib/validation/payments";
+import { filterDate, idOrAll } from "@/lib/validation/purchases";
 
 const optionalText = (max: number) =>
   z
@@ -180,3 +181,50 @@ export const PosCustomerQuery = z.object({
   limit: z.coerce.number().int().min(1).max(20).optional().default(8),
 });
 export type PosCustomerQuery = z.infer<typeof PosCustomerQuery>;
+
+export const SALE_PAYMENT_FILTERS = ["paid", "due", "partial"] as const;
+export const SALE_SORTS = [
+  "date",
+  "invoice",
+  "customer",
+  "location",
+  "total",
+  "paid",
+  "due",
+  "items",
+  "seller",
+] as const;
+
+/** D77: List POS / All sales filters (S-list reference), as a GET query. */
+export const SaleListQuery = z.object({
+  q: z.string().trim().max(100).optional().default(""),
+  branch: idOrAll("Invalid business location"),
+  customer: idOrAll("Invalid customer"),
+  /** paid = nothing owed; due = nothing paid yet; partial = some paid, some owed. */
+  payment: z
+    .enum(["all", ...SALE_PAYMENT_FILTERS])
+    .optional()
+    .default("all"),
+  /** A user id (text ids from the auth library). */
+  seller: z
+    .string()
+    .trim()
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]*$/, "Invalid user")
+    .optional()
+    .default(""),
+  agent: idOrAll("Invalid commission agent"),
+  /** Business dates (Asia/Dhaka), DD-MM-YYYY as typed or ISO. */
+  from: filterDate,
+  to: filterDate,
+  page: z.coerce.number().int().min(1).max(100000).optional().default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .refine((n) => [10, 25, 50, 100].includes(n), "Invalid page size")
+    .optional()
+    .default(25),
+  sort: z.enum(SALE_SORTS).optional().default("date"),
+  dir: z.enum(["asc", "desc"]).optional().default("desc"),
+});
+export type SaleListQuery = z.infer<typeof SaleListQuery>;

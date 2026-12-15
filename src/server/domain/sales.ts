@@ -749,3 +749,56 @@ export async function registerSales(
     })),
   };
 }
+
+export type RegisterPayments = {
+  /** Every method with its total, in a fixed order; methods not used show 0. */
+  methods: { method: PaymentMethod; amount: number }[];
+  sales: number;
+  totalSales: number;
+  paid: number;
+  /** Credit given in this shift: what the sales of the shift still owe. */
+  creditSales: number;
+};
+
+const METHODS: PaymentMethod[] = ["cash", "card", "bkash", "nagad", "bank", "cheque", "other"];
+
+/**
+ * D78: Register Details by payment method (S22). Only for a register the caller may see: call it
+ * after `getRegister`. Cash is what was kept (net of change), as in "cash expected".
+ */
+export async function registerPayments(
+  ctx: StaffContext,
+  registerId: string,
+): Promise<RegisterPayments> {
+  const db = getDb();
+  const org = ctx.organization.id;
+  const [byMethod, [totals]] = await Promise.all([
+    db
+      .select({
+        method: salePayment.method,
+        amount: sql<string>`sum(${salePayment.amount})::text`,
+      })
+      .from(salePayment)
+      .innerJoin(sale, eq(sale.id, salePayment.saleId))
+      .where(and(eq(sale.organizationId, org), eq(salePayment.registerId, registerId)))
+      .groupBy(salePayment.method),
+    db
+      .select({
+        n: sql<string>`count(*)::text`,
+        total: sql<string>`coalesce(sum(${sale.total}), 0)::text`,
+        paid: sql<string>`coalesce(sum((select coalesce(sum(p.amount), 0) from sale_payment p where p.sale_id = "sale"."id")), 0)::text`,
+      })
+      .from(sale)
+      .where(and(eq(sale.organizationId, org), eq(sale.registerId, registerId))),
+  ]);
+  const got = new Map(byMethod.map((r) => [r.method as string, Number(r.amount)]));
+  const totalSales = Number(totals?.total ?? 0);
+  const paid = Number(totals?.paid ?? 0);
+  return {
+    methods: METHODS.map((method) => ({ method, amount: got.get(method) ?? 0 })),
+    sales: Number(totals?.n ?? 0),
+    totalSales,
+    paid,
+    creditSales: totalSales - paid,
+  };
+}
