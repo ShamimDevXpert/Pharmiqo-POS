@@ -1466,6 +1466,159 @@ export const customerPayment = pgTable(
   ],
 );
 
+/* ------------------------------------------------------------------ */
+/* Sale returns and quarantine (M06.01, D94-D98)                       */
+/* ------------------------------------------------------------------ */
+
+/** D94: a return of goods from one sale; append-only. */
+export const saleReturn = pgTable(
+  "sale_return",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    saleId: uuid("sale_id").notNull(),
+    /** The sale's location; the returned goods are held there. */
+    branchId: uuid("branch_id").notNull(),
+    /** The returner's open register: any refund is paid out of it. */
+    registerId: uuid("register_id").notNull(),
+    refNo: varchar("ref_no", { length: 20 }).notNull(),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    /** D95: what the returned goods are worth at the price paid, poisha. */
+    total: bigint("total", { mode: "number" }).notNull(),
+    /** D96: the part set against what the sale still owed. */
+    creditAmount: bigint("credit_amount", { mode: "number" }).notNull(),
+    /** D96: the part paid back in money; null method when nothing was paid back. */
+    refundAmount: bigint("refund_amount", { mode: "number" }).notNull(),
+    refundMethod: paymentMethod("refund_method"),
+    refundReference: varchar("refund_reference", { length: 60 }),
+    note: varchar("note", { length: 300 }),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("sale_return_id_org_uq").on(t.id, t.organizationId),
+    uniqueIndex("sale_return_ref_uq").on(t.organizationId, t.refNo),
+    index("sale_return_sale_idx").on(t.saleId),
+    index("sale_return_register_idx").on(t.registerId),
+    foreignKey({
+      name: "sale_return_sale_fk",
+      columns: [t.saleId, t.organizationId],
+      foreignColumns: [sale.id, sale.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_return_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_return_register_fk",
+      columns: [t.registerId, t.organizationId],
+      foreignColumns: [cashRegister.id, cashRegister.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "sale_return_amounts",
+      sql`${t.total} > 0 and ${t.creditAmount} >= 0 and ${t.refundAmount} >= 0 and ${t.creditAmount} + ${t.refundAmount} = ${t.total}`,
+    ),
+    check(
+      "sale_return_refund_method",
+      sql`(${t.refundAmount} = 0 and ${t.refundMethod} is null) or (${t.refundAmount} > 0 and ${t.refundMethod} is not null and ${t.refundMethod}::text not in ('return_credit', 'advance'))`,
+    ),
+    check(
+      "sale_return_texts_present",
+      sql`(${t.note} is null or btrim(${t.note}) <> '') and (${t.refundReference} is null or btrim(${t.refundReference}) <> '')`,
+    ),
+  ],
+);
+
+/** D94: units returned out of one lot of one sale line. */
+export const saleReturnLine = pgTable(
+  "sale_return_line",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    saleReturnId: uuid("sale_return_id").notNull(),
+    saleId: uuid("sale_id").notNull(),
+    saleLineId: uuid("sale_line_id").notNull(),
+    productId: uuid("product_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    /** Stock units returned. */
+    quantity: integer("quantity").notNull(),
+    /** D95: their value, poisha. */
+    amount: bigint("amount", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    index("sale_return_line_return_idx").on(t.saleReturnId),
+    index("sale_return_line_sale_line_idx").on(t.saleLineId, t.batchId),
+    foreignKey({
+      name: "sale_return_line_return_fk",
+      columns: [t.saleReturnId, t.organizationId],
+      foreignColumns: [saleReturn.id, saleReturn.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_return_line_sale_line_fk",
+      columns: [t.saleLineId, t.saleId],
+      foreignColumns: [saleLine.id, saleLine.saleId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_return_line_batch_fk",
+      columns: [t.batchId, t.productId],
+      foreignColumns: [batch.id, batch.productId],
+    }).onDelete("restrict"),
+    check("sale_return_line_quantity", sql`${t.quantity} > 0 and ${t.amount} >= 0`),
+  ],
+);
+
+export const stockHoldType = pgEnum("stock_hold_type", ["sale_return", "release", "write_off"]);
+
+/**
+ * D97: stock held in quarantine, per location and lot; append-only (signed quantities). Held units
+ * are never sellable and are not in `stock_balance` until released.
+ */
+export const stockHold = pgTable(
+  "stock_hold",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    productId: uuid("product_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    type: stockHoldType("type").notNull(),
+    /** Signed stock units: positive into quarantine, negative out of it. */
+    quantity: integer("quantity").notNull(),
+    saleReturnId: uuid("sale_return_id"),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    note: varchar("note", { length: 300 }),
+    actorUserId: text("actor_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("stock_hold_batch_idx").on(t.batchId, t.branchId),
+    foreignKey({
+      name: "stock_hold_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "stock_hold_batch_fk",
+      columns: [t.batchId, t.productId],
+      foreignColumns: [batch.id, batch.productId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "stock_hold_return_fk",
+      columns: [t.saleReturnId, t.organizationId],
+      foreignColumns: [saleReturn.id, saleReturn.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "stock_hold_shape",
+      sql`${t.quantity} <> 0 and ((${t.type} = 'sale_return' and ${t.quantity} > 0 and ${t.saleReturnId} is not null) or (${t.type} <> 'sale_return' and ${t.quantity} < 0))`,
+    ),
+  ],
+);
+
 /**
  * Money received for a sale (D63). Append-only (trigger in migration 0014). A cash row is what
  * stayed in the drawer: the amount handed over less the change.
@@ -1491,6 +1644,8 @@ export const salePayment = pgTable(
      * POS). Such rows are not new money in the drawer: the customer payment itself is (D88).
      */
     customerPaymentId: uuid("customer_payment_id"),
+    /** D96: the sale return this row sets against the sale's due (method `return_credit`). */
+    saleReturnId: uuid("sale_return_id"),
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
@@ -1510,7 +1665,15 @@ export const salePayment = pgTable(
       foreignColumns: [cashRegister.id, cashRegister.organizationId],
     }).onDelete("restrict"),
     check("sale_payment_amount_positive", sql`${t.amount} > 0`),
-    check("sale_payment_method_money", sql`${t.method}::text <> 'return_credit'`),
+    check(
+      "sale_payment_method_money",
+      sql`(${t.method}::text = 'return_credit') = (${t.saleReturnId} is not null)`,
+    ),
+    foreignKey({
+      name: "sale_payment_sale_return_fk",
+      columns: [t.saleReturnId, t.organizationId],
+      foreignColumns: [saleReturn.id, saleReturn.organizationId],
+    }).onDelete("restrict"),
     check(
       "sale_payment_reference_present",
       sql`${t.reference} is null or btrim(${t.reference}) <> ''`,

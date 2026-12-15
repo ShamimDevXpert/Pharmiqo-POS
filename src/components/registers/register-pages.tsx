@@ -84,6 +84,7 @@ function Details({ r, canClose }: { r: Register; canClose: boolean }) {
     ["opening", "registers.col.opening", formatTaka(r.openingCash)],
     ["cashSales", "registers.cashSales", formatTaka(r.cashSales)],
     ["cashReceipts", "registers.cashReceipts", formatTaka(r.cashReceipts)],
+    ["cashRefunds", "registers.cashRefunds", `- ${formatTaka(r.cashRefunds)}`],
     [
       "expected",
       r.status === "open" ? "registers.expected" : "registers.expectedAtClose",

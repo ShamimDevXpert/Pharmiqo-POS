@@ -22,6 +22,7 @@ import { SALE_PAYMENT_FILTERS, SaleListQuery } from "@/lib/validation/sales";
 import { CustomerPaymentDialog } from "@/components/sales/customer-payment-dialog";
 import { requireStaff } from "@/server/auth/page-guard";
 import { canReceivePayments } from "@/server/domain/customer-payments";
+import { canReturnSales } from "@/server/domain/sale-returns";
 import { canSeeSales, canSell } from "@/server/domain/sales";
 import { listSales, saleFilterOptions, type SalePaymentStatus } from "@/server/domain/sales-list";
 
@@ -64,6 +65,7 @@ export default async function SalesListPage(props: {
 }) {
   const ctx = await requireStaff();
   const receive = canReceivePayments(ctx);
+  const takeBack = canReturnSales(ctx);
   if (!canSeeSales(ctx)) return <Forbidden />;
   const raw = await props.searchParams;
   const flat = Object.fromEntries(
@@ -365,6 +367,15 @@ export default async function SalesListPage(props: {
                         >
                           {t("saleList.invoiceA4")}
                         </Link>
+                        {takeBack && (
+                          <Link
+                            href={`/sales/${s.id}/return`}
+                            aria-label={`${t("saleReturns.action")} ${s.invoiceNo}`}
+                            className="h-8 rounded-md border border-line px-2.5 text-xs leading-8 font-semibold text-blue-700 hover:bg-slate-50"
+                          >
+                            {t("saleReturns.action")}
+                          </Link>
+                        )}
                         {receive && s.due > 0 && (
                           <CustomerPaymentDialog
                             compact

@@ -247,3 +247,12 @@ Money received from a named customer outside a sale (D85). It is taken in the ca
   - `409 INSUFFICIENT_STOCK` with `details: [{path: "lines.N.batchId", message}]` for a lot that is expired, holds too little, or has no stock at the register's location (also a lot of another product or business); nothing is posted.
 - `Sale.lines[]` gains `lotReason` (null for first-expiry-first-out lines). It is never printed (D92).
 - Saved carts (`/api/v1/sale-drafts`) never keep `batchId` or `lotReason` (D93).
+
+## Sale returns (M06.01)
+
+- `GET /api/v1/sales/{id}/returns` (`sales.return`) → `{sale: {id, invoiceNo, businessDate, branchId, customerName, total, paid, due, returnedTotal}, lines: [{saleLineId, productId, net, quantity, returned}], lots: [{saleLineId, lineNo, productName, unitName, batchId, lotNumber, expiryDate, sold, returned}]}`: what can still come back, per sold lot. `404` for a sale the caller may not open.
+- `POST /api/v1/sales/{id}/returns` (`sales.return` and `pos.sell`, `Idempotency-Key`) body `{lines: [{saleLineId, batchId, quantity}], refundMethod?: cash|card|bkash|nagad|bank_transfer|cheque|other (default cash), refundReference?, note?}` → `201 {id, refNo, saleId, invoiceNo, total, creditAmount, refundAmount, refundMethod}` (`200` on a replay).
+  - Value per D95; `creditAmount` lowers the sale's due through a `return_credit` sale payment, `refundAmount` is paid back from the caller's open register (D96). Returned units are held in quarantine (D97).
+  - `409 REGISTER_REQUIRED` no open register; `409 RETURN_OTHER_BRANCH` the sale is from another location; `409 RETURN_TOO_MANY` with `details: [{path: "lines.N.quantity", message}]`; `422 lines.N.batchId` a lot the line did not sell or entered twice; `409 IDEMPOTENCY_KEY_REUSED`.
+- `GET /api/v1/sale-returns/{id}` → the return with `lines: [{productName, lotNumber, expiryDate, quantity, unitName, amount}]`, for whoever may open its sale.
+- `Sale` gains `returns[]`, `returnedTotal`, `unitsSold`, `unitsReturned`; `payments[]` gains `returnRef` and may have method `return_credit` (never at sale, never printed).

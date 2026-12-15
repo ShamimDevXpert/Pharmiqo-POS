@@ -349,3 +349,47 @@ export const CustomerPaymentInput = z.object({
   note: optionalText(300),
 });
 export type CustomerPaymentInput = z.infer<typeof CustomerPaymentInput>;
+
+/** D94: a sale return; quantities in stock units per sold lot. */
+export const SaleReturnInput = z
+  .object({
+    lines: z
+      .array(
+        z.object({
+          saleLineId: z.uuid("Choose a line of the sale"),
+          batchId: z.uuid("Choose a lot of the line"),
+          quantity: z
+            .string("Quantity is required")
+            .trim()
+            .transform((v, ctx) => {
+              if (!/^\d{1,6}$/.test(v) || Number(v) < 1) {
+                ctx.addIssue({ code: "custom", message: "Enter a whole number of 1 or more" });
+                return z.NEVER;
+              }
+              return Number(v);
+            }),
+        }),
+        "Enter what is returned",
+      )
+      .min(1, "Enter at least one quantity to return")
+      .max(MAX_SALE_LINES * 10, "Too many lines"),
+    /** D96: how money is paid back, when any is. */
+    refundMethod: z.enum(PAYMENT_METHODS, "Choose how the money is paid back").default("cash"),
+    refundReference: optionalText(60),
+    note: optionalText(300),
+  })
+  .superRefine((v, ctx) => {
+    const seen = new Set<string>();
+    v.lines.forEach((l, i) => {
+      const k = `${l.saleLineId}:${l.batchId}`;
+      if (seen.has(k)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["lines", i, "batchId"],
+          message: "This lot is entered twice",
+        });
+      }
+      seen.add(k);
+    });
+  });
+export type SaleReturnInput = z.infer<typeof SaleReturnInput>;

@@ -37,7 +37,8 @@ Kickoff 14-12-2026 (Asia/Dhaka). Baseline commit `ace8f6d` (README only). Branch
 | M05.06 Drafts, quotations, suspend, notes | PASS (pushed; CI green on ad47ad7)                   | docs/qa/M05.06.md   | b90f18a     | 15-12-2026 |
 | M05.07 Customer payments: dues, advance   | PASS (pushed; CI green on 6611b95)                   | docs/qa/M05.07.md   | 6611b95     | 15-12-2026 |
 | M05.08 Choosing the lot at the counter    | PASS (pushed)                                        | docs/qa/M05.08.md   | b188791     | 15-12-2026 |
-| M05.GATE POS module gate                  | PASS (printer, scanner and load checks not yet run)  | docs/qa/M05.GATE.md | this commit | 15-12-2026 |
+| M05.GATE POS module gate                  | PASS (printer, scanner and load checks not yet run)  | docs/qa/M05.GATE.md | bd6fd37     | 15-12-2026 |
+| M06.01 Sale returns, refund, quarantine   | PASS                                                 | docs/qa/M06.01.md   | this commit | 16-12-2026 |
 
 Tracker note (14-12-2026): this file was not updated between M01.01 and M01.GATE; each slice's own QA doc
 was kept, and the table above was back-filled from those docs and the commit log. It is now updated per step.
