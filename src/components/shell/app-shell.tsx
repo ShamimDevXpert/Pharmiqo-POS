@@ -142,12 +142,12 @@ export function AppShell(props: {
           aria-current={active ? "page" : undefined}
           onClick={() => setMobileOpen(false)}
           title={compact ? label : undefined}
-          className={`flex items-center gap-3 rounded-md border-l-4 px-3 text-sm font-medium transition-colors ${
+          className={`relative flex items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors ${
             nested && !compact ? "h-10 pl-9" : "h-11"
           } ${
             active
-              ? "border-brand-cyan bg-navy-700 text-white"
-              : "border-transparent text-slate-300 hover:bg-navy-800 hover:text-white"
+              ? "nav-active bg-white/[0.09] text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]"
+              : "text-slate-300 hover:bg-white/[0.05] hover:text-white"
           } ${compact ? "justify-center px-0" : ""}`}
         >
           <Icon aria-hidden className={`shrink-0 ${nested && !compact ? "size-4" : "size-5"}`} />
@@ -174,7 +174,7 @@ export function AppShell(props: {
               aria-expanded={open}
               aria-controls={id}
               onClick={() => setOpenGroups({ ...openGroups, [entry.labelKey]: !open })}
-              className={`flex h-11 w-full items-center gap-3 rounded-md border-l-4 border-transparent px-3 text-left text-sm font-medium transition-colors hover:bg-navy-800 hover:text-white ${
+              className={`flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium transition-colors hover:bg-white/[0.05] hover:text-white ${
                 containsActive ? "text-white" : "text-slate-300"
               }`}
             >
@@ -204,7 +204,7 @@ export function AppShell(props: {
     >
       {/* Desktop sidebar */}
       <aside
-        className={`sticky top-0 hidden h-dvh shrink-0 flex-col bg-navy text-white lg:flex print:!hidden ${
+        className={`sidebar-surface sticky top-0 hidden h-dvh shrink-0 flex-col text-white lg:flex print:!hidden ${
           collapsed ? "w-[72px]" : "w-60"
         }`}
       >
@@ -243,7 +243,7 @@ export function AppShell(props: {
           />
           <aside
             ref={drawerRef}
-            className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-navy text-white shadow-xl"
+            className="sidebar-surface absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col text-white shadow-xl"
           >
             <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
               <img
@@ -257,7 +257,7 @@ export function AppShell(props: {
                 type="button"
                 onClick={() => setMobileOpen(false)}
                 aria-label={t("shell.menu.close")}
-                className="grid size-10 place-items-center rounded-md hover:bg-navy-800"
+                className="grid size-10 place-items-center rounded-lg hover:bg-white/10"
               >
                 <X aria-hidden className="size-5" />
               </button>
@@ -270,14 +270,14 @@ export function AppShell(props: {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 bg-navy text-white print:hidden">
+        <header className="sticky top-0 z-30 border-b border-line/80 bg-white/85 text-ink backdrop-blur-xl print:hidden">
           <div className="flex h-16 items-center gap-2 px-3 sm:px-4">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label={t("shell.menu.open")}
               aria-expanded={mobileOpen}
-              className="grid size-10 place-items-center rounded-md hover:bg-navy-800 lg:hidden"
+              className="grid size-10 place-items-center rounded-lg text-navy-700 hover:bg-slate-100 lg:hidden"
             >
               <Menu aria-hidden className="size-5" />
             </button>
@@ -285,7 +285,7 @@ export function AppShell(props: {
               type="button"
               onClick={toggleCollapsed}
               aria-label={collapsed ? t("shell.sidebar.expand") : t("shell.sidebar.collapse")}
-              className="hidden size-10 place-items-center rounded-md hover:bg-navy-800 lg:grid"
+              className="hidden size-10 place-items-center rounded-lg text-navy-700 hover:bg-slate-100 lg:grid"
             >
               {collapsed ? (
                 <PanelLeftOpen aria-hidden className="size-5" />
@@ -302,11 +302,11 @@ export function AppShell(props: {
             />
             <div className="flex-1" />
             <div className="text-right">
-              <div className="sr-only text-[11px] uppercase tracking-wide text-slate-300 sm:not-sr-only">
+              <div className="sr-only text-[11px] uppercase tracking-wide text-muted sm:not-sr-only">
                 {t("shell.businessDate")}
               </div>
               <div
-                className="tabular whitespace-nowrap text-xs font-semibold sm:text-sm"
+                className="tabular whitespace-nowrap text-xs font-semibold text-navy sm:text-sm"
                 data-testid="business-date"
               >
                 {props.businessDate}
@@ -315,10 +315,12 @@ export function AppShell(props: {
             <BranchSwitcher branches={props.branches} currentBranchId={props.currentBranchId} />
             <UserMenu name={props.user.name} email={props.user.email} roleName={props.roleName} />
           </div>
-          <div aria-hidden className="bg-aurora h-0.5" />
         </header>
         <OfflineBanner />
-        <main id="main" className="flex-1 bg-workspace px-3 py-5 sm:px-6 print:bg-white print:p-0">
+        <main
+          id="main"
+          className="flex-1 bg-workspace px-3 py-5 sm:px-6 sm:py-6 print:bg-white print:p-0"
+        >
           {props.children}
         </main>
         <footer className="app-footer bg-workspace px-6 pb-4 text-xs text-muted">

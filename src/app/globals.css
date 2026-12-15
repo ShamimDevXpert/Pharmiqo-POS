@@ -48,3 +48,50 @@ h3 {
 .tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/* Raised white surface used by dashboard panels: hairline border and a soft, low shadow. */
+@utility card {
+  background: #fff;
+  border: 1px solid rgb(219 227 239 / 0.9);
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.04),
+    0 12px 32px -16px rgb(15 23 42 / 0.14);
+}
+
+/* Aurora light behind the navy dashboard hero, in the three brand colours. */
+@utility hero-glow {
+  background:
+    radial-gradient(60% 120% at 100% 0%, rgb(149 32 255 / 0.38), transparent 60%),
+    radial-gradient(50% 90% at 85% 100%, rgb(0 229 245 / 0.22), transparent 60%),
+    radial-gradient(40% 80% at 0% 0%, rgb(53 127 255 / 0.3), transparent 60%);
+}
+
+/* Navy sidebar with a faint brand-blue lift towards the bottom. */
+@utility sidebar-surface {
+  background:
+    radial-gradient(120% 40% at 0% 100%, rgb(53 127 255 / 0.16), transparent 70%),
+    linear-gradient(180deg, #031336 0%, #06183f 100%);
+}
+
+/* Active sidebar link: a short aurora bar on the left edge. */
+@utility nav-active {
+  &::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.625rem;
+    bottom: 0.625rem;
+    width: 3px;
+    border-radius: 9999px;
+    background-image: linear-gradient(180deg, #00e5f5 0%, #357fff 50%, #9520ff 100%);
+  }
+}
+
+/* Soft brand light behind the landing hero, fading into white. */
+@utility landing-mesh {
+  background:
+    radial-gradient(50% 60% at 90% 10%, rgb(149 32 255 / 0.14), transparent 70%),
+    radial-gradient(45% 55% at 70% 80%, rgb(0 229 245 / 0.14), transparent 70%),
+    radial-gradient(50% 60% at 5% 0%, rgb(53 127 255 / 0.14), transparent 70%),
+    linear-gradient(180deg, #f6f9ff 0%, #ffffff 100%);
+}

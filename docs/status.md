@@ -5,6 +5,7 @@ Kickoff 14-12-2026 (Asia/Dhaka). Baseline commit `ace8f6d` (README only). Branch
 | Gate                                      | State                                                | Evidence            | Commit      | Updated    |
 | ----------------------------------------- | ---------------------------------------------------- | ------------------- | ----------- | ---------- |
 | M00 Discovery                             | PASS (with 4 unreadable images logged, non-blocking) | docs/qa/M00.md      | b85652d     | 14-12-2026 |
+| UI.01 Dashboard redesign, landing page    | PASS (owner to review the look)                      | docs/qa/UI.01.md    | this commit | 16-12-2026 |
 | M01.01 Scaffold + DB + CI                 | PASS                                                 | docs/qa/M01.01.md   | 007e922     | 14-12-2026 |
 | M01.02 Core schema + seed                 | PASS                                                 | docs/qa/M01.02.md   | ea26eba     | 14-12-2026 |
 | M01.03 Auth                               | PASS                                                 | docs/qa/M01.03.md   | 6bce15f     | 14-12-2026 |

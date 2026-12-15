@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, CircleUserRound } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { SignOutButton } from "@/components/sign-out-button";
@@ -39,16 +39,21 @@ export function UserMenu({
         aria-expanded={open}
         aria-label={t("shell.userMenu")}
         onClick={() => setOpen((v) => !v)}
-        className="flex h-10 items-center gap-2 rounded-md px-2 hover:bg-navy-800"
+        className="flex h-10 items-center gap-2 rounded-lg px-1.5 text-navy hover:bg-slate-100 sm:pr-2"
       >
-        <CircleUserRound aria-hidden className="size-6" />
+        <span
+          aria-hidden
+          className="bg-aurora grid size-8 place-items-center rounded-full text-xs font-bold text-white"
+        >
+          {initials(name)}
+        </span>
         <span className="hidden max-w-[10rem] truncate text-sm font-medium md:inline">{name}</span>
         <ChevronDown aria-hidden className="hidden size-4 sm:block" />
       </button>
       {open && (
         <div
           role="menu"
-          className="absolute right-0 mt-2 w-64 rounded-lg border border-line bg-white p-2 text-ink shadow-lg"
+          className="absolute right-0 mt-2 w-64 rounded-xl border border-line bg-white p-2 text-ink shadow-xl"
         >
           <div className="border-b border-line px-3 pb-3 pt-1">
             <div className="truncate font-semibold">{name}</div>
@@ -65,4 +70,12 @@ export function UserMenu({
       )}
     </div>
   );
+}
+
+/** "Owner Demo" → "OD"; one letter for a one-word name. */
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return (
+    (parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : "")
+  ).toUpperCase();
 }
