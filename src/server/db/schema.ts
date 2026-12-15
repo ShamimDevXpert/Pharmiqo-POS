@@ -1326,6 +1326,10 @@ export const saleLine = pgTable(
     discountAmount: bigint("discount_amount", { mode: "number" }).notNull().default(0),
     /** quantity × unit price − discount. */
     lineTotal: bigint("line_total", { mode: "number" }).notNull(),
+    /** D91: the lot the seller chose for the whole line; null = first-expiry-first-out. */
+    chosenBatchId: uuid("chosen_batch_id"),
+    /** D91: why that lot was chosen; required with a chosen lot. */
+    lotReason: varchar("lot_reason", { length: 200 }),
   },
   (t) => [
     uniqueIndex("sale_line_id_sale_uq").on(t.id, t.saleId),
@@ -1341,6 +1345,15 @@ export const saleLine = pgTable(
       columns: [t.productId, t.organizationId],
       foreignColumns: [product.id, product.organizationId],
     }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_line_chosen_batch_fk",
+      columns: [t.chosenBatchId, t.productId],
+      foreignColumns: [batch.id, batch.productId],
+    }).onDelete("restrict"),
+    check(
+      "sale_line_lot_reason",
+      sql`(${t.chosenBatchId} is null and ${t.lotReason} is null) or (${t.chosenBatchId} is not null and coalesce(char_length(btrim(${t.lotReason})), 0) >= 3)`,
+    ),
     check(
       "sale_line_quantity",
       sql`${t.enteredQuantity} > 0 and ${t.packQuantity} > 0 and ${t.quantity} = ${t.enteredQuantity} * ${t.packQuantity} and ${t.lineNo} > 0`,

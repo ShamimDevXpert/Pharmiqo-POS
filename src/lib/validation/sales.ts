@@ -88,6 +88,34 @@ const SaleLine = z.object({
   discount: Discount,
 });
 
+/**
+ * D91: a line of a sale may name the lot it comes out of, with a reason. Saved carts never keep
+ * it (D93): their lines use `SaleLine`, which drops these keys.
+ */
+const SaleLineWithLot = SaleLine.extend({
+  batchId: z
+    .uuid("Choose a lot")
+    .nullish()
+    .transform((v) => v ?? null),
+  lotReason: z
+    .string()
+    .trim()
+    .max(200, "At most 200 characters")
+    .nullish()
+    .transform((v) => (v ? v : null)),
+}).transform((l, ctx) => {
+  if (!l.batchId) return { ...l, lotReason: null };
+  if (!l.lotReason || l.lotReason.length < 3) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["lotReason"],
+      message: "Give the reason for choosing this lot (at least 3 characters)",
+    });
+    return z.NEVER;
+  }
+  return l;
+});
+
 /** D87: at a sale the customer's advance balance can pay too; it is not money handed over. */
 export const SALE_PAYMENT_METHODS = [...PAYMENT_METHODS, "advance"] as const;
 export type SalePaymentMethod = (typeof SALE_PAYMENT_METHODS)[number];
@@ -122,7 +150,7 @@ export const SaleInput = z
       .nullish()
       .transform((v) => v ?? null),
     lines: z
-      .array(SaleLine, "Add at least one product")
+      .array(SaleLineWithLot, "Add at least one product")
       .min(1, "Add at least one product")
       .max(MAX_SALE_LINES, `At most ${MAX_SALE_LINES} lines on one sale`),
     discount: Discount,

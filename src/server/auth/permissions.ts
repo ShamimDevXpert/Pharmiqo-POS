@@ -42,6 +42,10 @@ export const PERMISSIONS = {
     group: "Sell",
     label: "Give discounts at the counter, up to the user's own maximum",
   },
+  "sales.lot": {
+    group: "Sell",
+    label: "Choose the lot at the counter, with a reason",
+  },
   "registers.manage": {
     group: "Sell",
     label: "View every cash register and close another user's register",
@@ -92,6 +96,7 @@ export const SYSTEM_ROLES = {
       "sales.view",
       "sales.price",
       "sales.discount",
+      "sales.lot",
       "registers.manage",
     ] satisfies Permission[],
   },

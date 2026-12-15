@@ -1,10 +1,11 @@
 import "server-only";
-import { and, asc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { businessDate } from "@/lib/dates";
 import type { PosCustomerQuery, PosProductQuery } from "@/lib/validation/sales";
 import { AuthError, type StaffContext } from "@/server/auth/context";
 import { getDb } from "@/server/db/client";
 import {
+  batch,
   brand,
   category,
   commissionAgent,
@@ -12,13 +13,14 @@ import {
   customerGroup,
   product,
   productPack,
+  stockBalance,
   unit,
 } from "@/server/db/schema";
 import { contactAdvanceSql, contactDueSql } from "@/server/domain/advance";
 import { DomainError } from "@/server/domain/errors";
 import { productSearch } from "@/server/domain/products";
 import { currentRegister } from "@/server/domain/registers";
-import { canSell } from "@/server/domain/sales";
+import { canChooseLot, canSell } from "@/server/domain/sales";
 
 const forbidden = () => new AuthError(403, "FORBIDDEN", "You do not have permission to do that.");
 
@@ -237,4 +239,46 @@ export async function posOptions(ctx: StaffContext): Promise<PosOptions> {
       .orderBy(sql`lower(${brand.name})`),
   ]);
   return { agents, categories, brands };
+}
+
+export type PosLot = {
+  batchId: string;
+  lotNumber: string | null;
+  /** Null when the lot does not expire. */
+  expiryDate: string | null;
+  /** Stock units of this lot at the register's location. */
+  available: number;
+};
+
+/**
+ * D91: the lots of one product that can be sold today at the location of the caller's open
+ * register, in first-expiry-first-out order. Expired lots are never offered (D62). No cost.
+ */
+export async function posLots(ctx: StaffContext, productId: string): Promise<{ items: PosLot[] }> {
+  if (!canSell(ctx) || !canChooseLot(ctx)) throw forbidden();
+  const register = await currentRegister(ctx);
+  if (!register) {
+    throw new DomainError(409, "REGISTER_REQUIRED", "Open your cash register before selling.");
+  }
+  const today = businessDate(new Date());
+  const rows = await getDb()
+    .select({
+      batchId: batch.id,
+      lotNumber: batch.lotNumber,
+      expiryDate: batch.expiryDate,
+      available: stockBalance.quantity,
+    })
+    .from(stockBalance)
+    .innerJoin(batch, eq(batch.id, stockBalance.batchId))
+    .where(
+      and(
+        eq(stockBalance.organizationId, ctx.organization.id),
+        eq(stockBalance.branchId, register.branchId),
+        eq(stockBalance.productId, productId),
+        gt(stockBalance.quantity, 0),
+        or(isNull(batch.expiryDate), gt(batch.expiryDate, today)),
+      ),
+    )
+    .orderBy(sql`${batch.expiryDate} asc nulls last`, asc(batch.createdAt), asc(batch.id));
+  return { items: rows };
 }

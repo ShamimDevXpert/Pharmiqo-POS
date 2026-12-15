@@ -41,6 +41,16 @@ export type CartLine = {
   price: string | null;
   discountType: DiscountType;
   discountValue: string;
+  /** D91: the lot chosen for the whole line, with the reason; absent = first expiry first. */
+  lot?: CartLot | null;
+};
+export type CartLot = {
+  batchId: string;
+  lotNumber: string | null;
+  expiryDate: string | null;
+  /** Stock units of the lot when it was chosen (a guide). */
+  available: number;
+  reason: string;
 };
 export type CartCustomer = {
   id: string;
@@ -95,8 +105,9 @@ export function addProduct(
   product: CartProduct,
   newKey: () => string,
 ): { cart: Cart; key: string; added: boolean } {
+  // A line with a chosen lot (D91) is left alone: a scan never takes from that lot unasked.
   const existing = cart.lines.find(
-    (l) => l.product.id === product.id && l.unitId === product.unitId,
+    (l) => l.product.id === product.id && l.unitId === product.unitId && !l.lot,
   );
   if (existing) {
     const n = /^\d+$/.test(existing.quantity) ? Number(existing.quantity) : 0;
@@ -242,6 +253,12 @@ export function stockShortfalls(cart: Cart): Record<string, number> {
   const out: Record<string, number> = {};
   for (const l of cart.lines) {
     if ((wanted.get(l.product.id) ?? 0) > l.product.sellable) out[l.key] = l.product.sellable;
+    if (l.lot) {
+      const n = /^\d{1,6}$/.test(l.quantity.trim()) ? Number(l.quantity.trim()) : 0;
+      if (n * packQuantity(l) > l.lot.available) {
+        out[l.key] = Math.min(out[l.key] ?? l.lot.available, l.lot.available);
+      }
+    }
   }
   return out;
 }
@@ -380,7 +397,7 @@ export function saleBody(
   return {
     expectedTotal: takaText(total),
     draftId: cart.draft?.id ?? null,
-    ...cartBody(cart),
+    ...withLots(cart, cartBody(cart)),
     payments: payments.map((p) => ({
       method: p.method,
       amount: p.amount.trim(),
@@ -389,6 +406,17 @@ export function saleBody(
     })),
     note: notes.note.trim() || undefined,
     staffNote: notes.staffNote.trim() || undefined,
+  };
+}
+
+/** D91: the chosen lots go with a sale only; a saved cart never keeps them (D93). */
+function withLots(cart: Cart, body: ReturnType<typeof cartBody>) {
+  return {
+    ...body,
+    lines: body.lines.map((b, i) => {
+      const lot = cart.lines[i]?.lot;
+      return lot ? { ...b, batchId: lot.batchId, lotReason: lot.reason } : b;
+    }),
   };
 }
 

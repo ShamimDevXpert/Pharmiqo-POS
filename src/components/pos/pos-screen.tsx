@@ -25,6 +25,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { PaymentDialog } from "@/components/pos/pos-payment";
+import { LotDialog } from "@/components/pos/pos-lot";
 import { RecentDialog, SuspendedDialog } from "@/components/pos/pos-saved";
 import { formatDisplayDate } from "@/lib/dates";
 import { t } from "@/lib/i18n";
@@ -69,6 +70,8 @@ export type PosProps = {
   products: Product[];
   canPrice: boolean;
   canDiscount: boolean;
+  /** D91: may choose the lot of a line, with a reason. */
+  canChooseLot: boolean;
   today: string;
   /** D80: a saved cart to open on arrival (from the Drafts or Quotations list). */
   openDraftId?: string | null;
@@ -196,6 +199,8 @@ function Counter(props: PosProps) {
   const [active, setActive] = useState(0);
   const [message, setMessage] = useState<{ tone: "info" | "error"; text: string } | null>(null);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
+  /** D91: the cart line whose lot is being chosen. */
+  const [lotFor, setLotFor] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [payment, setPayment] = useState<{
     rows: PaymentRow[];
@@ -592,7 +597,14 @@ function Counter(props: PosProps) {
             const m = /^lines\.(\d+)\.(\w+)/.exec(d.path);
             const line = m ? cartRef.current.lines[Number(m[1])] : undefined;
             if (line && m) {
-              const field = m[2] === "unitPrice" ? "price" : m[2] === "unitId" ? "unit" : m[2];
+              const field =
+                m[2] === "unitPrice"
+                  ? "price"
+                  : m[2] === "unitId"
+                    ? "unit"
+                    : m[2] === "batchId" || m[2] === "lotReason"
+                      ? "lot"
+                      : m[2];
               fields[`${line.key}.${field === "productId" ? "quantity" : field}`] ??= d.message;
             } else if (d.path.startsWith("payments")) inDialog ??= d.message;
             else if (d.path.startsWith("discount")) fields.discount ??= d.message;
@@ -1152,7 +1164,7 @@ function Counter(props: PosProps) {
                     const soon =
                       l.product.nextExpiry !== null &&
                       daysUntil(l.product.nextExpiry, props.today) <= SOON_DAYS;
-                    const errors = ["quantity", "unit", "price", "discount"]
+                    const errors = ["quantity", "unit", "price", "discount", "lot"]
                       .map((f) => lineError(l, f))
                       .filter(Boolean);
                     return (
@@ -1163,13 +1175,54 @@ function Counter(props: PosProps) {
                           <span className="block text-xs font-normal text-muted">
                             {l.product.sku}
                           </span>
-                          {l.product.nextExpiry && (
+                          {l.product.nextExpiry && !l.lot && (
                             <span
                               className={`block text-xs font-normal ${soon ? "font-semibold text-amber-800" : "text-muted"}`}
                             >
                               {t("pos.expires", {
                                 date: formatDisplayDate(l.product.nextExpiry),
                               })}
+                            </span>
+                          )}
+                          {l.lot && (
+                            <span className="block text-xs font-normal" data-line-lot>
+                              {t("pos.lot.chosen", {
+                                lot: l.lot.lotNumber ?? t("sales.lot.noNumber"),
+                                expiry: l.lot.expiryDate
+                                  ? t("sales.lot.expiry", {
+                                      date: formatDisplayDate(l.lot.expiryDate),
+                                    })
+                                  : t("sales.lot.noExpiry"),
+                              })}
+                            </span>
+                          )}
+                          {props.canChooseLot && (
+                            <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs font-normal">
+                              <button
+                                type="button"
+                                disabled={locked}
+                                aria-label={t(l.lot ? "pos.lot.change" : "pos.lot.choose", {
+                                  name,
+                                })}
+                                onClick={() => setLotFor(l.key)}
+                                className="min-h-6 font-semibold text-blue-700 underline-offset-2 hover:underline disabled:opacity-50"
+                              >
+                                {t(l.lot ? "pos.lot.changeShort" : "pos.lot.chooseShort")}
+                              </button>
+                              {l.lot && (
+                                <button
+                                  type="button"
+                                  disabled={locked}
+                                  aria-label={t("pos.lot.clear", { name })}
+                                  onClick={() => {
+                                    change(updateLine(cart, l.key, { lot: null }));
+                                    focusSearch();
+                                  }}
+                                  className="min-h-6 font-semibold text-blue-700 underline-offset-2 hover:underline disabled:opacity-50"
+                                >
+                                  {t("pos.lot.clearShort")}
+                                </button>
+                              )}
                             </span>
                           )}
                           {short !== undefined && (
@@ -1646,6 +1699,31 @@ function Counter(props: PosProps) {
           onFinalize={finalize}
         />
       )}
+
+      {lotFor !== null &&
+        (() => {
+          const l = cart.lines.find((x) => x.key === lotFor);
+          if (!l) return null;
+          const n = /^\d{1,6}$/.test(l.quantity.trim()) ? Number(l.quantity.trim()) : 0;
+          return (
+            <LotDialog
+              productId={l.product.id}
+              productName={l.product.name}
+              unitName={l.product.unitName}
+              wanted={n * (l.product.packs.find((p) => p.unitId === l.unitId)?.quantity ?? 1)}
+              current={l.lot ?? null}
+              onClose={() => {
+                setLotFor(null);
+                focusSearch();
+              }}
+              onChoose={(lot) => {
+                change(updateLine(cart, l.key, { lot }));
+                setLotFor(null);
+                focusSearch();
+              }}
+            />
+          );
+        })()}
 
       {recentOpen && (
         <RecentDialog
