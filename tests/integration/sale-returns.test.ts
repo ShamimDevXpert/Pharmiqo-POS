@@ -77,12 +77,6 @@ const line = (productKey: string, quantity: number, over: Record<string, unknown
   discount: { type: "none", value: "" },
   ...over,
 });
-const sale = (lines: unknown[], total: string) => ({
-  lines,
-  discount: { type: "none", value: "" },
-  payments: [{ method: "cash", amount: total }],
-});
-
 beforeAll(async () => {
   await resetTestDatabase();
   const orgA = (
