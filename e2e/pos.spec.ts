@@ -424,7 +424,7 @@ test.describe("the POS screen (M05.03)", () => {
     await noPageOverflow(page);
     await page.screenshot({ path: shot("05-customer", project), fullPage: true });
     await page.locator("#pos-bar").getByRole("button", { name: "Credit Sale" }).click();
-    await dialog.getByRole("textbox", { name: "Sale note" }).fill("Pays on Friday");
+    await dialog.getByRole("textbox", { name: "Sell note" }).fill("Pays on Friday");
     await dialog.getByRole("button", { name: "Finalize payment" }).click();
     await expect(done(page, "total")).toHaveText("৳19.00");
     await expect(done(page, "paid")).toHaveText("৳0.00");

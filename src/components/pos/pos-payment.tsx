@@ -16,15 +16,16 @@ const label = "mb-1 block text-sm font-semibold";
 const SCAN_GAP_MS = 50;
 const SCAN_MIN_KEYS = 6;
 
+type Notes = { note: string; staffNote: string };
 type Props = {
   total: Poisha;
   items: number;
   customer: CartCustomer;
-  initial: { rows: PaymentRow[]; note: string };
+  initial: { rows: PaymentRow[]; note: string; staffNote: string };
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onFinalize: (rows: PaymentRow[], note: string) => void;
+  onFinalize: (rows: PaymentRow[], notes: Notes) => void;
 };
 
 /**
@@ -38,15 +39,14 @@ export function PaymentDialog(props: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [rows, setRows] = useState<PaymentRow[]>(initial.rows);
   const [note, setNote] = useState(initial.note);
+  const [staffNote, setStaffNote] = useState(initial.staffNote);
   const [tried, setTried] = useState(false);
   // A run of fast keys: when it started, how many, and the fields as they were before it.
-  const burst = useRef<{ last: number; count: number; rows: PaymentRow[]; note: string } | null>(
-    null,
-  );
-  const latest = useRef({ rows, note });
+  const burst = useRef<({ last: number; count: number; rows: PaymentRow[] } & Notes) | null>(null);
+  const latest = useRef({ rows, note, staffNote });
   useEffect(() => {
-    latest.current = { rows, note };
-  }, [rows, note]);
+    latest.current = { rows, note, staffNote };
+  }, [rows, note, staffNote]);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -80,6 +80,7 @@ export function PaymentDialog(props: Props) {
         method,
         amount: rest > 0 ? `${Math.floor(rest / 100)}.${String(rest % 100).padStart(2, "0")}` : "",
         reference: "",
+        note: "",
       },
     ]);
   }
@@ -93,6 +94,7 @@ export function PaymentDialog(props: Props) {
         // A barcode: put the fields back as they were before it.
         setRows(burst.current.rows);
         setNote(burst.current.note);
+        setStaffNote(burst.current.staffNote);
       }
       burst.current = null;
       // Enter adds a line in the note and does nothing anywhere else.
@@ -104,7 +106,7 @@ export function PaymentDialog(props: Props) {
       burst.current.last = now;
       burst.current.count += 1;
     } else {
-      burst.current = { last: now, count: 1, rows: latest.current.rows, note: latest.current.note };
+      burst.current = { last: now, count: 1, ...latest.current };
     }
   }
 
@@ -112,7 +114,7 @@ export function PaymentDialog(props: Props) {
     if (busy) return;
     setTried(true);
     if (blocked) return;
-    onFinalize(rows, note);
+    onFinalize(rows, { note, staffNote });
   }
 
   const line = "flex items-baseline justify-between gap-3 py-1";
@@ -214,6 +216,20 @@ export function PaymentDialog(props: Props) {
                     <Trash2 className="h-4 w-4" aria-hidden />
                   </button>
                 </div>
+                <div className="mt-3">
+                  <label className={label} htmlFor={`${uid}-n-${r.key}`}>
+                    {t("pos.payment.rowNote")}
+                  </label>
+                  <input
+                    id={`${uid}-n-${r.key}`}
+                    data-payment-note
+                    autoComplete="off"
+                    maxLength={200}
+                    className={field}
+                    value={r.note ?? ""}
+                    onChange={(e) => change(r.key, { note: e.target.value })}
+                  />
+                </div>
                 {bad && (
                   <p id={`${uid}-e-${r.key}`} className="mt-1 text-sm text-danger">
                     {bad}
@@ -232,19 +248,43 @@ export function PaymentDialog(props: Props) {
             <Plus className="h-4 w-4" aria-hidden />
             {t("pos.payment.add")}
           </button>
-          <div>
-            <label className={label} htmlFor={`${uid}-note`}>
-              {t("pos.payment.note")}
-            </label>
-            <textarea
-              id={`${uid}-note`}
-              rows={2}
-              maxLength={500}
-              disabled={busy}
-              className={`${field} h-auto py-2`}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className={label} htmlFor={`${uid}-note`}>
+                {t("pos.payment.note")}
+              </label>
+              <textarea
+                id={`${uid}-note`}
+                rows={2}
+                maxLength={300}
+                disabled={busy}
+                aria-describedby={`${uid}-note-hint`}
+                className={`${field} h-auto py-2`}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <p id={`${uid}-note-hint`} className="mt-1 text-xs text-muted">
+                {t("pos.payment.noteHint")}
+              </p>
+            </div>
+            <div>
+              <label className={label} htmlFor={`${uid}-staff`}>
+                {t("pos.payment.staffNote")}
+              </label>
+              <textarea
+                id={`${uid}-staff`}
+                rows={2}
+                maxLength={300}
+                disabled={busy}
+                aria-describedby={`${uid}-staff-hint`}
+                className={`${field} h-auto py-2`}
+                value={staffNote}
+                onChange={(e) => setStaffNote(e.target.value)}
+              />
+              <p id={`${uid}-staff-hint`} className="mt-1 text-xs text-muted">
+                {t("pos.payment.staffNoteHint")}
+              </p>
+            </div>
           </div>
         </div>
 

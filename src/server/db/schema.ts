@@ -1243,6 +1243,8 @@ export const sale = pgTable(
     /** Cash given back; the cash payment row is stored net of it. */
     changeGiven: bigint("change_given", { mode: "number" }).notNull().default(0),
     note: varchar("note", { length: 300 }),
+    /** D84: for the staff only; never printed. */
+    staffNote: varchar("staff_note", { length: 300 }),
     /** D69: the commission agent of the sale and the agent's percentage at that moment. */
     agentId: uuid("agent_id"),
     agentCommissionBp: integer("agent_commission_bp"),
@@ -1281,6 +1283,7 @@ export const sale = pgTable(
       sql`${t.changeGiven} >= 0 and (${t.cashTendered} is null and ${t.changeGiven} = 0 or ${t.cashTendered} >= ${t.changeGiven})`,
     ),
     check("sale_note_present", sql`${t.note} is null or btrim(${t.note}) <> ''`),
+    check("sale_staff_note_present", sql`${t.staffNote} is null or btrim(${t.staffNote}) <> ''`),
     foreignKey({
       name: "sale_agent_fk",
       columns: [t.agentId, t.organizationId],
@@ -1404,6 +1407,8 @@ export const salePayment = pgTable(
     paidOn: date("paid_on", { mode: "string" }).notNull(),
     /** Card slip number, transaction id and the like. */
     reference: varchar("reference", { length: 60 }),
+    /** D84: the payment note typed on this row. */
+    note: varchar("note", { length: 200 }),
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
@@ -1427,6 +1432,109 @@ export const salePayment = pgTable(
     check(
       "sale_payment_reference_present",
       sql`${t.reference} is null or btrim(${t.reference}) <> ''`,
+    ),
+    check("sale_payment_note_present", sql`${t.note} is null or btrim(${t.note}) <> ''`),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Saved carts: drafts, quotations, suspended sales (M05.06, D79-D81)  */
+/* ------------------------------------------------------------------ */
+
+export const saleDraftKind = pgEnum("sale_draft_kind", ["draft", "quotation", "suspended"]);
+export const saleDraftStatus = pgEnum("sale_draft_status", ["open", "sold"]);
+
+/** One line of a saved cart, as the POS sends it (validated like a sale line). */
+export type SaleDraftLine = {
+  productId: string;
+  /** A pack size; null = the stock unit. */
+  unitId: string | null;
+  quantity: number;
+  /** Poisha per stock unit when the seller changed the price; null = the product's price. */
+  unitPrice: number | null;
+  discount: { type: "none" | "fixed" | "percent"; value: number };
+  /** As saved (D83): names, pack size, price charged per stock unit, discount and line total. */
+  productName: string;
+  unitName: string;
+  packQuantity: number;
+  price: number;
+  discountAmount: number;
+  lineTotal: number;
+};
+
+/**
+ * D79: a cart kept without selling it. Takes no stock, money or invoice number. Once sold (D80)
+ * the row is frozen by trigger (migration 0016) and points at its sale.
+ */
+export const saleDraft = pgTable(
+  "sale_draft",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id").notNull(),
+    kind: saleDraftKind("kind").notNull(),
+    /** DR2026/0001, QT2026/0001 or SP2026/0001. */
+    refNo: varchar("ref_no", { length: 30 }).notNull(),
+    status: saleDraftStatus("status").notNull().default("open"),
+    customerId: uuid("customer_id").notNull(),
+    agentId: uuid("agent_id"),
+    lines: jsonb("lines").$type<SaleDraftLine[]>().notNull(),
+    discountType: discountType("discount_type").notNull().default("none"),
+    discountValue: bigint("discount_value", { mode: "number" }).notNull().default(0),
+    /** Units as entered, added up, and the total when it was last saved (a guide only). */
+    items: integer("items").notNull(),
+    total: bigint("total", { mode: "number" }).notNull(),
+    note: varchar("note", { length: 300 }),
+    staffNote: varchar("staff_note", { length: 300 }),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    /** The sale it became (D80). */
+    saleId: uuid("sale_id"),
+  },
+  (t) => [
+    uniqueIndex("sale_draft_org_ref_uq").on(t.organizationId, t.refNo),
+    uniqueIndex("sale_draft_sale_uq").on(t.saleId),
+    index("sale_draft_branch_kind_idx").on(t.organizationId, t.branchId, t.kind, t.createdAt),
+    index("sale_draft_creator_idx").on(t.createdBy, t.kind, t.status),
+    foreignKey({
+      name: "sale_draft_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_draft_customer_fk",
+      columns: [t.customerId, t.organizationId],
+      foreignColumns: [contact.id, contact.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_draft_agent_fk",
+      columns: [t.agentId, t.organizationId],
+      foreignColumns: [commissionAgent.id, commissionAgent.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "sale_draft_sale_fk",
+      columns: [t.saleId, t.organizationId],
+      foreignColumns: [sale.id, sale.organizationId],
+    }).onDelete("restrict"),
+    check("sale_draft_sold", sql`(${t.status} = 'sold') = (${t.saleId} is not null)`),
+    check(
+      "sale_draft_lines",
+      sql`jsonb_typeof(${t.lines}) = 'array' and jsonb_array_length(${t.lines}) between 1 and 100`,
+    ),
+    check("sale_draft_figures", sql`${t.items} > 0 and ${t.total} >= 0`),
+    check(
+      "sale_draft_discount_shape",
+      sql`(${t.discountType} = 'none' and ${t.discountValue} = 0) or (${t.discountType} = 'fixed' and ${t.discountValue} > 0) or (${t.discountType} = 'percent' and ${t.discountValue} between 1 and 10000)`,
+    ),
+    check("sale_draft_note_present", sql`${t.note} is null or btrim(${t.note}) <> ''`),
+    check(
+      "sale_draft_staff_note_present",
+      sql`${t.staffNote} is null or btrim(${t.staffNote}) <> ''`,
     ),
   ],
 );

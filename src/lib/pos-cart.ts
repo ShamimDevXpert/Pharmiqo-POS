@@ -4,7 +4,7 @@
  */
 import { parseTaka, type Poisha } from "@/lib/money";
 import type { PaymentMethod } from "@/lib/payments";
-import { parsePercentBp } from "@/lib/percent";
+import { formatPercentBp, parsePercentBp } from "@/lib/percent";
 import type { Discount } from "@/lib/purchases";
 import {
   MAX_SALE_LINE_QUANTITY,
@@ -53,12 +53,19 @@ export type CartCustomer = {
   creditLimit: number | null;
   due: number;
 };
+export type DraftKind = "draft" | "quotation" | "suspended";
+/** D80: the saved cart the POS opened; saving again updates it, selling marks it sold. */
+export type OpenedDraft = { id: string; kind: DraftKind; refNo: string };
 export type Cart = {
   lines: CartLine[];
   discountType: DiscountType;
   discountValue: string;
   customer: CartCustomer;
   agentId: string | null;
+  /** D84: sell note (printed) and staff note (never printed). Absent in carts kept before. */
+  note?: string;
+  staffNote?: string;
+  draft?: OpenedDraft | null;
 };
 
 export const emptyCart = (customer: CartCustomer): Cart => ({
@@ -67,6 +74,9 @@ export const emptyCart = (customer: CartCustomer): Cart => ({
   discountValue: "",
   customer,
   agentId: null,
+  note: "",
+  staffNote: "",
+  draft: null,
 });
 
 /** Stock units in one unit of the line. */
@@ -234,7 +244,14 @@ export function stockShortfalls(cart: Cart): Record<string, number> {
   return out;
 }
 
-export type PaymentRow = { key: string; method: PaymentMethod; amount: string; reference: string };
+export type PaymentRow = {
+  key: string;
+  method: PaymentMethod;
+  amount: string;
+  reference: string;
+  /** D84: the payment note of the row. Absent in rows kept before. */
+  note?: string;
+};
 export type PayMode = "cash" | "card" | "credit" | "multiple";
 
 const takaText = (p: Poisha) => `${Math.floor(p / 100)}.${String(p % 100).padStart(2, "0")}`;
@@ -248,6 +265,7 @@ export function presetPayments(mode: PayMode, total: Poisha, newKey: () => strin
       method: mode === "card" ? "card" : "cash",
       amount: takaText(total),
       reference: "",
+      note: "",
     },
   ];
 }
@@ -335,9 +353,39 @@ export function refreshProducts(cart: Cart, fresh: CartProduct[]): Cart {
  * The body of `POST /api/v1/sales` for this cart: nothing the server would not take as typed.
  * `total` is what the screen shows as payable (D72).
  */
-export function saleBody(cart: Cart, payments: PaymentRow[], note: string, total: Poisha) {
+export function saleBody(
+  cart: Cart,
+  payments: PaymentRow[],
+  notes: { note: string; staffNote: string },
+  total: Poisha,
+) {
   return {
     expectedTotal: takaText(total),
+    draftId: cart.draft?.id ?? null,
+    ...cartBody(cart),
+    payments: payments.map((p) => ({
+      method: p.method,
+      amount: p.amount.trim(),
+      reference: p.reference.trim() || undefined,
+      note: p.note?.trim() || undefined,
+    })),
+    note: notes.note.trim() || undefined,
+    staffNote: notes.staffNote.trim() || undefined,
+  };
+}
+
+/** D79: the body of `POST /api/v1/sale-drafts` (or PUT for an opened one) for this cart. */
+export function draftBody(cart: Cart, kind: DraftKind) {
+  return {
+    kind,
+    ...cartBody(cart),
+    note: cart.note?.trim() || undefined,
+    staffNote: cart.staffNote?.trim() || undefined,
+  };
+}
+
+function cartBody(cart: Cart) {
+  return {
     customerId: cart.customer.id,
     agentId: cart.agentId,
     lines: cart.lines.map((l) => ({
@@ -354,11 +402,81 @@ export function saleBody(cart: Cart, payments: PaymentRow[], note: string, total
       cart.discountType === "none" || cart.discountValue.trim() === ""
         ? { type: "none" as const, value: "" }
         : { type: cart.discountType, value: cart.discountValue.trim() },
-    payments: payments.map((p) => ({
-      method: p.method,
-      amount: p.amount.trim(),
-      reference: p.reference.trim() || undefined,
-    })),
-    note: note.trim() || undefined,
+  };
+}
+
+/** A saved cart as `GET /api/v1/sale-drafts/{id}/cart` returns it. */
+export type DraftCartData = {
+  draft: {
+    id: string;
+    kind: DraftKind;
+    refNo: string;
+    total: Poisha;
+    note: string | null;
+    staffNote: string | null;
+    agentId: string | null;
+    discountType: DiscountType;
+    discountValue: number;
+    lines: {
+      productId: string;
+      unitId: string | null;
+      quantity: number;
+      unitPrice: Poisha | null;
+      discount: { type: DiscountType; value: number };
+    }[];
+  };
+  customer: CartCustomer | null;
+  products: CartProduct[];
+};
+
+/**
+ * D80: the cart of a saved cart, with the products as they are now. Lines whose product is no
+ * longer sold are left out and named in `missing`.
+ */
+export function cartFromDraft(
+  data: DraftCartData,
+  walkIn: CartCustomer,
+  newKey: () => string,
+): { cart: Cart; missing: number } {
+  const byId = new Map(data.products.map((p) => [p.id, p]));
+  const discountText = (d: { type: DiscountType; value: number }) =>
+    d.type === "none" ? "" : d.type === "percent" ? formatPercentBp(d.value) : takaText(d.value);
+  let missing = 0;
+  const lines: CartLine[] = [];
+  for (const l of data.draft.lines) {
+    const product = byId.get(l.productId);
+    if (!product) {
+      missing++;
+      continue;
+    }
+    const unitKnown =
+      l.unitId === null ||
+      l.unitId === product.unitId ||
+      product.packs.some((p) => p.unitId === l.unitId);
+    lines.push({
+      key: newKey(),
+      product,
+      unitId: unitKnown && l.unitId ? l.unitId : product.unitId,
+      quantity: String(l.quantity),
+      price: l.unitPrice === null ? null : takaText(l.unitPrice),
+      discountType: l.discount.type,
+      discountValue: discountText(l.discount),
+    });
+  }
+  return {
+    cart: {
+      lines,
+      discountType: data.draft.discountType,
+      discountValue: discountText({
+        type: data.draft.discountType,
+        value: data.draft.discountValue,
+      }),
+      customer: data.customer ?? walkIn,
+      agentId: data.draft.agentId,
+      note: data.draft.note ?? "",
+      staffNote: data.draft.staffNote ?? "",
+      draft: { id: data.draft.id, kind: data.draft.kind, refNo: data.draft.refNo },
+    },
+    missing,
   };
 }

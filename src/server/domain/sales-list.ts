@@ -27,6 +27,8 @@ export type SaleListRow = {
   soldByName: string;
   agentName: string | null;
   note: string | null;
+  /** D84: never printed. */
+  staffNote: string | null;
 };
 
 const customerName = sql<string>`case when ${contact.kind} = 'business' and coalesce(${contact.businessName}, '') <> '' then ${contact.businessName} else concat_ws(' ', ${contact.prefix}, ${contact.firstName}, ${contact.middleName}, ${contact.lastName}) end`;
@@ -105,6 +107,7 @@ export async function listSales(ctx: StaffContext, q: SaleListQuery, opts: { all
         ilike(contact.code, like),
         ilike(contact.mobile, like),
         ilike(sale.note, like),
+        ilike(sale.staffNote, like),
       )!,
     );
   }
@@ -136,6 +139,7 @@ export async function listSales(ctx: StaffContext, q: SaleListQuery, opts: { all
       soldByName: user.name,
       agentName: agentSql,
       note: sale.note,
+      staffNote: sale.staffNote,
     })
     .from(sale)
     .innerJoin(branch, eq(branch.id, sale.branchId))

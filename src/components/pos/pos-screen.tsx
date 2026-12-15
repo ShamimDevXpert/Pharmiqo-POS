@@ -1,6 +1,19 @@
 "use client";
 
-import { Minus, Plus, Printer, ScanBarcode, Trash2, UserRound, X } from "lucide-react";
+import {
+  ClipboardList,
+  FilePen,
+  FileText,
+  History,
+  Minus,
+  PauseCircle,
+  Plus,
+  Printer,
+  ScanBarcode,
+  Trash2,
+  UserRound,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import {
   useCallback,
@@ -12,6 +25,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { PaymentDialog } from "@/components/pos/pos-payment";
+import { RecentDialog, SuspendedDialog } from "@/components/pos/pos-saved";
 import { formatDisplayDate } from "@/lib/dates";
 import { t } from "@/lib/i18n";
 import { formatTaka } from "@/lib/money";
@@ -19,6 +33,8 @@ import { formatPercentBp } from "@/lib/percent";
 import {
   addProduct,
   cartFigures,
+  cartFromDraft,
+  draftBody,
   emptyCart,
   packQuantity,
   presetPayments,
@@ -33,6 +49,8 @@ import {
   type CartLine,
   type CartProduct,
   type DiscountType,
+  type DraftCartData,
+  type DraftKind,
   type PayMode,
   type PaymentRow,
 } from "@/lib/pos-cart";
@@ -52,6 +70,10 @@ export type PosProps = {
   canPrice: boolean;
   canDiscount: boolean;
   today: string;
+  /** D80: a saved cart to open on arrival (from the Drafts or Quotations list). */
+  openDraftId?: string | null;
+  /** D82: the caller's suspended sales here when the page was loaded. */
+  suspendedCount: number;
 };
 type SaleResult = {
   id: string;
@@ -105,6 +127,15 @@ function readLast(registerId: string): LastSale | null {
  * page opens the print dialog itself once it has loaded; the frame goes with the next print.
  */
 function printReceipt(id: string, paper: "80mm" | "a4") {
+  printPage(`/sales/${id}/receipt?paper=${paper}&autoprint=1`);
+}
+
+/** D83: a quotation prints the same way, from its own page. */
+function printQuotation(id: string, paper: "80mm" | "a4") {
+  printPage(`/sales/drafts/${id}/print?paper=${paper}&autoprint=1`);
+}
+
+function printPage(src: string) {
   document.getElementById("pos-print-frame")?.remove();
   const frame = document.createElement("iframe");
   frame.id = "pos-print-frame";
@@ -113,7 +144,7 @@ function printReceipt(id: string, paper: "80mm" | "a4") {
   frame.tabIndex = -1;
   frame.style.cssText =
     "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
-  frame.src = `/sales/${id}/receipt?paper=${paper}&autoprint=1`;
+  frame.src = src;
   document.body.appendChild(frame);
 }
 
@@ -166,14 +197,26 @@ function Counter(props: PosProps) {
   const [message, setMessage] = useState<{ tone: "info" | "error"; text: string } | null>(null);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [payment, setPayment] = useState<{ rows: PaymentRow[]; note: string } | null>(null);
+  const [payment, setPayment] = useState<{
+    rows: PaymentRow[];
+    note: string;
+    staffNote: string;
+  } | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [customerText, setCustomerText] = useState("");
   const [customers, setCustomers] = useState<CartCustomer[] | null>(null);
+  /** D79: a save of the cart as draft, quotation or suspended sale is under way. */
+  const [saving, setSaving] = useState(false);
+  const [suspendNote, setSuspendNote] = useState<string | null>(null);
+  const [savedQuote, setSavedQuote] = useState<{ id: string; refNo: string } | null>(null);
+  const [recentOpen, setRecentOpen] = useState(false);
+  const [suspendedOpen, setSuspendedOpen] = useState(false);
+  const [suspendedCount, setSuspendedCount] = useState(props.suspendedCount);
 
   const searchRef = useRef<HTMLInputElement>(null);
+  const suspendRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLDialogElement>(null);
   const statusRef = useRef<HTMLDialogElement>(null);
   const customerRef = useRef<HTMLInputElement>(null);
@@ -396,13 +439,116 @@ function Counter(props: PosProps) {
   }
 
   function openPayment(mode: PayMode) {
-    if (locked || !hasCart) return;
+    if (locked || saving || !hasCart) return;
     if (total === null) {
       setRefusal(t("pos.fix"));
       return;
     }
     setPaymentError(null);
-    setPayment({ rows: presetPayments(mode, total, newKey), note: "" });
+    setPayment({
+      rows: presetPayments(mode, total, newKey),
+      note: cart.note ?? "",
+      staffNote: cart.staffNote ?? "",
+    });
+  }
+
+  const countSuspended = useCallback(async () => {
+    try {
+      const res = await fetch("/api/v1/pos/suspended");
+      if (res.ok) setSuspendedCount(((await res.json()) as { items: unknown[] }).items.length);
+    } catch {
+      // The count is a guide; the list itself reports its failures.
+    }
+  }, []);
+  // Arriving with ?open=<id>: open that saved cart once, then drop it from the address.
+  const openedOnArrival = useRef(false);
+  useEffect(() => {
+    if (openedOnArrival.current || !props.openDraftId) return;
+    openedOnArrival.current = true;
+    window.history.replaceState(null, "", "/pos");
+    void openDraft(props.openDraftId);
+    // openDraft is recreated each render; running once on arrival is the intent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.openDraftId]);
+
+  /** D79: keep the cart as a draft, a quotation or a suspended sale, and start a new one. */
+  async function saveCart(kind: DraftKind, note?: string) {
+    if (locked || saving || !hasCart) return;
+    if (total === null) {
+      setRefusal(t("pos.fix"));
+      return;
+    }
+    const of = note === undefined ? cart : { ...cart, note };
+    const opened = cart.draft ?? null;
+    setSaving(true);
+    setRefusal(null);
+    try {
+      const res = await fetch(opened ? `/api/v1/sale-drafts/${opened.id}` : "/api/v1/sale-drafts", {
+        method: opened ? "PUT" : "POST",
+        headers: { "content-type": "application/json", "idempotency-key": newKey() },
+        body: JSON.stringify(draftBody(of, kind)),
+      });
+      if (!res.ok) {
+        const problem = ((await res.json().catch(() => null)) as Problem | null)?.error;
+        const first = Array.isArray(problem?.details) ? problem.details[0]?.message : undefined;
+        setRefusal(
+          `${t("pos.saveCart.refused")} ${first ?? problem?.message ?? t("users.genericError")}`,
+        );
+        return;
+      }
+      const saved = (await res.json()) as { id: string; refNo: string; replaced: string | null };
+      setSuspendNote(null);
+      change(emptyCart(props.walkIn));
+      setSavedQuote(kind === "quotation" ? { id: saved.id, refNo: saved.refNo } : null);
+      setMessage({
+        tone: "info",
+        text: saved.replaced
+          ? t("pos.saveCart.replaced", { ref: saved.refNo, old: saved.replaced })
+          : t(`pos.saveCart.saved.${kind}`, { ref: saved.refNo }),
+      });
+      if (kind === "suspended" || opened?.kind === "suspended") void countSuspended();
+      focusSearch();
+    } catch {
+      setRefusal(`${t("pos.saveCart.refused")} ${t("pos.saveCart.offline")}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** D80: open a saved cart of one's own into the empty counter. */
+  async function openDraft(id: string) {
+    if (locked || saving) return;
+    if (hasCart) {
+      setMessage({ tone: "error", text: t("pos.openCart.busy") });
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/v1/sale-drafts/${id}/cart`);
+      if (!res.ok) {
+        const problem = ((await res.json().catch(() => null)) as Problem | null)?.error;
+        setMessage({ tone: "error", text: problem?.message ?? t("users.genericError") });
+        return;
+      }
+      const data = (await res.json()) as DraftCartData;
+      const { cart: opened, missing } = cartFromDraft(data, props.walkIn, newKey);
+      cartRef.current = opened;
+      change(opened);
+      setSavedQuote(null);
+      setRecentOpen(false);
+      setSuspendedOpen(false);
+      setMessage({
+        tone: missing ? "error" : "info",
+        text:
+          t("pos.openCart.opened", { ref: data.draft.refNo }) +
+          (missing ? ` ${t("pos.openCart.missing", { count: String(missing) })}` : ""),
+      });
+      focusSearch();
+    } catch {
+      setMessage({ tone: "error", text: t("pos.saveCart.offline") });
+    } finally {
+      setSaving(false);
+    }
   }
 
   const post = useCallback(
@@ -429,6 +575,7 @@ function Counter(props: PosProps) {
           setPayment(null);
           setCart(emptyCart(props.walkIn));
           setPhase({ kind: "done", result });
+          if (attempt.body.draftId) void countSuspended();
           return;
         }
         // A server fault says nothing about the sale: ask again with the same key.
@@ -478,13 +625,13 @@ function Counter(props: PosProps) {
         setPhase({ kind: "unknown" });
       }
     },
-    [props.walkIn, props.register.id, reloadPanel, currentProducts],
+    [props.walkIn, props.register.id, reloadPanel, currentProducts, countSuspended],
   );
 
-  function finalize(rows: PaymentRow[], note: string) {
+  function finalize(rows: PaymentRow[], notes: { note: string; staffNote: string }) {
     if (phase.kind !== "idle") return;
     if (total === null) return;
-    const attempt = { key: newKey(), body: saleBody(cart, rows, note, total) };
+    const attempt = { key: newKey(), body: saleBody(cart, rows, notes, total) };
     setPending(attempt);
     void post(attempt);
   }
@@ -521,6 +668,12 @@ function Counter(props: PosProps) {
   useEffect(() => {
     if (customerOpen) customerRef.current?.focus();
   }, [customerOpen]);
+  useEffect(() => {
+    const d = suspendRef.current;
+    if (!d) return;
+    if (suspendNote !== null && !d.open) d.showModal();
+    if (suspendNote === null && d.open) d.close();
+  }, [suspendNote]);
   useEffect(() => {
     if (phase.kind === "done") printRef.current?.focus();
   }, [phase.kind]);
@@ -616,12 +769,12 @@ function Counter(props: PosProps) {
     group > 0 && cart.discountType === "percent" && cart.discountValue.trim() === groupText;
   const lineError = (l: CartLine, field: string) =>
     figures.errors[`${l.key}.${field}`] ?? serverErrors[`${l.key}.${field}`];
-  const payDisabled = locked || !hasCart;
+  const payDisabled = locked || saving || !hasCart;
   const payButton =
     "h-11 rounded-md px-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50";
 
   return (
-    <div className="flex flex-col gap-3 pb-48 sm:pb-28 lg:pb-24">
+    <div className="flex flex-col gap-3 pb-64 sm:pb-40 lg:pb-28">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h1 className="text-2xl font-semibold text-navy">{t("pos.title")}</h1>
@@ -650,6 +803,26 @@ function Counter(props: PosProps) {
               </button>
             </p>
           )}
+          <button
+            type="button"
+            id="pos-suspended-open"
+            disabled={locked}
+            onClick={() => setSuspendedOpen(true)}
+            className="inline-flex items-center gap-1 text-sm font-semibold text-amber-800 hover:underline disabled:opacity-50"
+          >
+            <PauseCircle aria-hidden className="size-4" />
+            {t("pos.suspended.button", { count: String(suspendedCount) })}
+          </button>
+          <button
+            type="button"
+            id="pos-recent-open"
+            disabled={locked}
+            onClick={() => setRecentOpen(true)}
+            className="inline-flex items-center gap-1 text-sm font-semibold text-blue-700 hover:underline disabled:opacity-50"
+          >
+            <History aria-hidden className="size-4" />
+            {t("pos.recent")}
+          </button>
           <Link
             href="/registers/current"
             className="text-sm font-semibold text-blue-700 hover:underline"
@@ -658,6 +831,38 @@ function Counter(props: PosProps) {
           </Link>
         </div>
       </div>
+      {cart.draft && (
+        <p
+          id="pos-opened"
+          role="status"
+          className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-900"
+        >
+          {t(`pos.openCart.banner.${cart.draft.kind}`, { ref: cart.draft.refNo })}
+        </p>
+      )}
+      {savedQuote && (
+        <p
+          id="pos-saved-quote"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-white px-4 py-2 text-sm"
+        >
+          <span>{t("pos.saveCart.printQuote", { ref: savedQuote.refNo })}</span>
+          <button
+            type="button"
+            onClick={() => printQuotation(savedQuote.id, "80mm")}
+            className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+          >
+            <Printer aria-hidden className="size-4" />
+            {t("sales.receipt.print")}
+          </button>
+          <button
+            type="button"
+            onClick={() => printQuotation(savedQuote.id, "a4")}
+            className="font-semibold text-blue-700 hover:underline"
+          >
+            {t("sales.receipt.printA4")}
+          </button>
+        </p>
+      )}
       {props.otherBranch && (
         <p
           role="status"
@@ -1341,6 +1546,36 @@ function Counter(props: PosProps) {
           <div className="grid min-w-0 grid-cols-3 gap-2 sm:flex sm:flex-wrap">
             <button
               type="button"
+              id="pos-save-draft"
+              disabled={payDisabled || saving}
+              onClick={() => void saveCart("draft")}
+              className={`${payButton} inline-flex items-center justify-center gap-1 bg-sky-700 hover:bg-sky-800`}
+            >
+              <FilePen aria-hidden className="size-4" />
+              {t("pos.saveCart.draft")}
+            </button>
+            <button
+              type="button"
+              id="pos-save-quotation"
+              disabled={payDisabled || saving}
+              onClick={() => void saveCart("quotation")}
+              className={`${payButton} inline-flex items-center justify-center gap-1 bg-amber-700 hover:bg-amber-800`}
+            >
+              <FileText aria-hidden className="size-4" />
+              {t("pos.saveCart.quotation")}
+            </button>
+            <button
+              type="button"
+              id="pos-save-suspend"
+              disabled={payDisabled || saving}
+              onClick={() => setSuspendNote(cart.note ?? "")}
+              className={`${payButton} inline-flex items-center justify-center gap-1 bg-pink-700 hover:bg-pink-800`}
+            >
+              <ClipboardList aria-hidden className="size-4" />
+              {t("pos.saveCart.suspend")}
+            </button>
+            <button
+              type="button"
               disabled={payDisabled}
               onClick={() => openPayment("cash")}
               className={`${payButton} bg-emerald-700 hover:bg-emerald-800`}
@@ -1406,6 +1641,78 @@ function Counter(props: PosProps) {
           onFinalize={finalize}
         />
       )}
+
+      {recentOpen && (
+        <RecentDialog
+          busy={saving}
+          onClose={() => {
+            setRecentOpen(false);
+            focusSearch();
+          }}
+          onOpen={(id) => void openDraft(id)}
+          onPrintSale={(id, invoiceNo) => {
+            printReceipt(id, "80mm");
+            setMessage({ tone: "info", text: t("pos.printing", { invoice: invoiceNo }) });
+          }}
+          onPrintQuotation={(id, refNo) => {
+            printQuotation(id, "80mm");
+            setMessage({ tone: "info", text: t("pos.printing", { invoice: refNo }) });
+          }}
+        />
+      )}
+      {suspendedOpen && (
+        <SuspendedDialog
+          busy={saving}
+          onClose={() => {
+            setSuspendedOpen(false);
+            focusSearch();
+          }}
+          onOpen={(id) => void openDraft(id)}
+          onChanged={() => void countSuspended()}
+        />
+      )}
+
+      <dialog
+        ref={suspendRef}
+        id="pos-suspend"
+        aria-labelledby={`${uid}-suspend`}
+        onClose={() => setSuspendNote(null)}
+        className="m-auto w-[min(28rem,94vw)] rounded-xl p-5 backdrop:bg-black/50"
+      >
+        <h2 id={`${uid}-suspend`} className="text-base font-semibold text-navy">
+          {t("pos.suspend.title")}
+        </h2>
+        <p className="mt-1 text-sm text-muted">{t("pos.suspend.body")}</p>
+        <label htmlFor={`${uid}-suspend-note`} className="mt-3 mb-1 block text-sm font-semibold">
+          {t("pos.suspend.note")}
+        </label>
+        <textarea
+          id={`${uid}-suspend-note`}
+          rows={2}
+          maxLength={300}
+          value={suspendNote ?? ""}
+          onChange={(e) => setSuspendNote(e.target.value)}
+          className="w-full rounded-md border border-line px-3 py-2 text-sm outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/30"
+        />
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setSuspendNote(null)}
+            className="h-10 rounded-md border border-line px-4 text-sm"
+          >
+            {t("common.cancel")}
+          </button>
+          <button
+            type="button"
+            id="pos-suspend-save"
+            disabled={saving}
+            onClick={() => void saveCart("suspended", suspendNote ?? "")}
+            className="h-10 rounded-md bg-pink-700 px-4 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {t("pos.suspend.save")}
+          </button>
+        </div>
+      </dialog>
 
       <dialog
         ref={cancelRef}

@@ -25,6 +25,8 @@ export type ShellNavIcon =
   | "stockExpiry"
   | "sell"
   | "salesList"
+  | "drafts"
+  | "quotations"
   | "pos"
   | "cashRegister"
   | "registers";

@@ -53,6 +53,8 @@ export type PosProduct = {
 export async function posProducts(
   ctx: StaffContext,
   q: PosProductQuery,
+  /** D80: exactly these products (a saved cart being opened), whatever the limit. */
+  only?: string[],
 ): Promise<{ items: PosProduct[] }> {
   if (!canSell(ctx)) throw forbidden();
   const register = await currentRegister(ctx);
@@ -65,6 +67,10 @@ export async function posProducts(
   const { where, exact, order } = productSearch(org, q.q);
   if (q.category) where.push(eq(product.categoryId, q.category));
   if (q.brand) where.push(eq(product.brandId, q.brand));
+  if (only) {
+    if (!only.length) return { items: [] };
+    where.push(inArray(product.id, only));
+  }
   // Q4 / D62: sellable until the day before the expiry date.
   const shelf = (condition: SQL) =>
     sql<number>`coalesce((select sum(sb.quantity) from stock_balance sb join batch bt on bt.id = sb.batch_id where sb.product_id = "product"."id" and sb.branch_id = ${register.branchId} and sb.quantity > 0 and ${condition}), 0)::int`.mapWith(
@@ -92,7 +98,7 @@ export async function posProducts(
     .innerJoin(unit, eq(unit.id, product.unitId))
     .where(and(...where))
     .orderBy(...(q.q ? order : [sql`lower(${product.name})`, asc(product.id)]))
-    .limit(q.limit);
+    .limit(only ? only.length : q.limit);
   const packs = rows.length
     ? await db
         .select({
@@ -150,6 +156,8 @@ const customerName = sql<string>`case when ${contact.kind} = 'business' and coal
 export async function posCustomers(
   ctx: StaffContext,
   q: PosCustomerQuery,
+  /** D80: exactly this customer (a saved cart being opened). */
+  only?: string,
 ): Promise<{ items: PosCustomer[] }> {
   if (!canSell(ctx)) throw forbidden();
   const where: SQL[] = [
@@ -157,6 +165,7 @@ export async function posCustomers(
     inArray(contact.type, ["customer", "both"]),
     eq(contact.isActive, true),
   ];
+  if (only) where.push(eq(contact.id, only));
   for (const word of q.q.split(/\s+/).filter(Boolean).slice(0, 6)) {
     const like = `%${escapeLike(word)}%`;
     where.push(

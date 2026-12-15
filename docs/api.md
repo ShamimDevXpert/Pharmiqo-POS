@@ -211,3 +211,19 @@ For the counter screen; both need `pos.sell`. Neither returns a cost.
 - `GET /api/v1/pos/products?q=&category=&brand=&limit=` (limit 1 to 60, default 24) → `{items: [{id, name, genericName, strength, sku, unitId, unitName, unitShortName, sellingPrice, packs: [{unitId, unitName, quantity}], sellable, expired, nextExpiry, exact}]}`: active products of the business with the stock at the location of the caller's open register. `sellable` leaves out batches on or after their expiry date (D62); `expired` counts them; `nextExpiry` is the earliest expiry among the sellable batches. `q` matches every word in name, generic name, strength, SKU or a barcode; `exact` is true when the whole text is the SKU or a barcode (a scan), and such products come first. `409 REGISTER_REQUIRED` without an open register.
 - `GET /api/v1/pos/customers?q=&limit=` (limit 1 to 20, default 8) → `{items: [{id, name, code, mobile, isDefault, groupName, groupDiscountBp, creditLimit, due}]}`: active customers of the business by name, customer id or mobile, the Walk-in Customer first; `due` is what the customer owes over all sales.
 - `DELETE /api/v1/agents/{id}` now answers `409 AGENT_IN_USE` for an agent named on a sale.
+
+## Saved carts: drafts, quotations, suspended sales (M05.06)
+
+A saved cart is a draft (`DR<year>/NNNN`), a quotation (`QT<year>/NNNN`) or a suspended sale (`SP<year>/NNNN`). It takes no stock, no money and no invoice number (D79). Visibility (D81): one's own with `pos.sell`; everyone's at one's locations with `sales.view`; otherwise `404 DRAFT_NOT_FOUND`.
+
+- `POST /api/v1/sale-drafts` (`pos.sell`, header `Idempotency-Key`) `{kind: draft|quotation|suspended, customerId?, agentId?, lines, discount?, note?, staffNote?}` (lines and discount as for a sale) → `201 SaleDraft`. Needs the caller's open register; the cart belongs to its location. Refused like a sale: `403 PRICE_OVERRIDE`, `403 DISCOUNT_NOT_ALLOWED`, `403 DISCOUNT_LIMIT`, `422` per field.
+- `PUT /api/v1/sale-drafts/{id}` (`pos.sell`, own and open only, header `Idempotency-Key`), same body. Same kind keeps the number; another kind gets a new number, the old one is deleted and the answer has `replaced`. `409 DRAFT_SOLD`, `409 DRAFT_OTHER_BRANCH`.
+- `DELETE /api/v1/sale-drafts/{id}` (visible and open) → `204`; a sold one answers `409 DRAFT_SOLD`.
+- `GET /api/v1/sale-drafts?kind=…&q=&branch=&customer=&seller=&status=open|sold|all&from=&to=&page=&pageSize=` → `{items, total, page, pageSize}`; `GET /api/v1/sale-drafts/export?kind=…&format=csv|xlsx` with the same filters.
+- `GET /api/v1/sale-drafts/{id}` → `SaleDraft` (stored lines with their figures as saved).
+- `GET /api/v1/sale-drafts/{id}/cart` (`pos.sell`, own, open, the register's location) → `{draft, customer, products}`: the products as they are now, for loading into the POS (D80).
+- `GET /api/v1/pos/recent` (`pos.sell`) → the caller's last 10 sales, quotations and drafts at the register's location.
+- `GET /api/v1/pos/suspended` (`pos.sell`) → the caller's open suspended sales at the register's location.
+- `POST /api/v1/sales` also takes `draftId` (the opened saved cart; it is marked sold with the sale in the same transaction, `404 DRAFT_NOT_FOUND` / `409 DRAFT_SOLD` / `409 DRAFT_OTHER_BRANCH`), `staffNote` (max 300, never printed) and `payments[].note` (max 200) (D84). `Sale` gains `staffNote`, `draftRef` and `payments[].note`.
+
+Quotation print page (not an API): `/sales/drafts/{id}/print?paper=80mm|a4` for quotations the caller may see; framed by the site itself only, like the receipt page (D76, D83).

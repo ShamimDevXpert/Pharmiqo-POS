@@ -7,13 +7,17 @@ import { t } from "@/lib/i18n";
 import { requireStaff } from "@/server/auth/page-guard";
 import { posCustomers, posOptions, posProducts } from "@/server/domain/pos";
 import { currentRegister } from "@/server/domain/registers";
+import { suspendedSales } from "@/server/domain/sale-drafts";
 import { canChangePrice, canDiscount, canSell } from "@/server/domain/sales";
 
 export const metadata: Metadata = { title: "POS" };
 export const dynamic = "force-dynamic";
 
 /** The counter (D66): sells from the location of the user's open register. */
-export default async function Page() {
+export default async function Page(props: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const open = (await props.searchParams).open;
   const ctx = await requireStaff();
   if (!canSell(ctx)) return <Forbidden />;
   const register = await currentRegister(ctx);
@@ -35,10 +39,11 @@ export default async function Page() {
       </div>
     );
   }
-  const [options, products, customers] = await Promise.all([
+  const [options, products, customers, suspended] = await Promise.all([
     posOptions(ctx),
     posProducts(ctx, { q: "", category: null, brand: null, limit: 24 }),
     posCustomers(ctx, { q: "", limit: 1 }),
+    suspendedSales(ctx),
   ]);
   const walkIn = customers.items.find((c) => c.isDefault);
   // Every business has its Walk-in Customer; without it nothing can be sold for cash.
@@ -59,6 +64,8 @@ export default async function Page() {
       canPrice={canChangePrice(ctx)}
       canDiscount={canDiscount(ctx)}
       today={businessDate(new Date())}
+      suspendedCount={suspended.length}
+      openDraftId={typeof open === "string" && /^[0-9a-f-]{36}$/i.test(open) ? open : null}
     />
   );
 }

@@ -336,8 +336,10 @@ describe("sale input", () => {
         },
       ],
       discount: { type: "fixed", value: 500 },
-      payments: [{ method: "cash", amount: 30000, reference: null }],
+      payments: [{ method: "cash", amount: 30000, reference: null, note: null }],
       note: null,
+      staffNote: null,
+      draftId: null,
     });
   });
 

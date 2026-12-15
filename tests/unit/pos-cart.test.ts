@@ -18,10 +18,13 @@ import {
   type CartCustomer,
   type CartProduct,
   type PaymentRow,
+  cartFromDraft,
+  draftBody,
 } from "@/lib/pos-cart";
 import { MAX_SALE_LINE_QUANTITY, MAX_SALE_LINES } from "@/lib/sales";
-import { SaleInput } from "@/lib/validation/sales";
+import { SaleDraftInput, SaleInput } from "@/lib/validation/sales";
 
+const NO_NOTES = { note: "", staffNote: "" };
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const walkIn: CartCustomer = {
   id: ID(900),
@@ -311,13 +314,13 @@ describe("payment dialog figures (D67)", () => {
   it("each pay button opens with its own rows", () => {
     const newKey = keys();
     expect(presetPayments("cash", 22500, newKey)).toEqual([
-      { key: "k1", method: "cash", amount: "225.00", reference: "" },
+      { key: "k1", method: "cash", amount: "225.00", reference: "", note: "" },
     ]);
     expect(presetPayments("card", 22505, newKey)).toEqual([
-      { key: "k2", method: "card", amount: "225.05", reference: "" },
+      { key: "k2", method: "card", amount: "225.05", reference: "", note: "" },
     ]);
     expect(presetPayments("multiple", 9, newKey)).toEqual([
-      { key: "k3", method: "cash", amount: "0.09", reference: "" },
+      { key: "k3", method: "cash", amount: "0.09", reference: "", note: "" },
     ]);
     expect(presetPayments("credit", 22500, newKey)).toEqual([]);
     expect(presetPayments("cash", 0, newKey)).toEqual([]);
@@ -405,12 +408,16 @@ describe("the request the screen sends", () => {
     cart = { ...cart, discountType: "fixed", discountValue: "1.50", agentId: ID(700) };
     const body = saleBody(
       cart,
-      [{ key: "p", method: "bkash", amount: " 50 ", reference: " TX1 " }, pay("cash", "500")],
-      "  thanks  ",
+      [
+        { key: "p", method: "bkash", amount: " 50 ", reference: " TX1 ", note: " from Rahim " },
+        pay("cash", "500"),
+      ],
+      { note: "  thanks  ", staffNote: " checked Rx " },
       2305,
     );
     expect(body).toEqual({
       expectedTotal: "23.05",
+      draftId: null,
       customerId: ID(901),
       agentId: ID(700),
       lines: [
@@ -431,36 +438,42 @@ describe("the request the screen sends", () => {
       ],
       discount: { type: "fixed", value: "1.50" },
       payments: [
-        { method: "bkash", amount: "50", reference: "TX1" },
-        { method: "cash", amount: "500", reference: undefined },
+        { method: "bkash", amount: "50", reference: "TX1", note: "from Rahim" },
+        { method: "cash", amount: "500", reference: undefined, note: undefined },
       ],
       note: "thanks",
+      staffNote: "checked Rx",
     });
     const parsed = SaleInput.parse(body);
     expect(parsed.lines[0]).toMatchObject({ quantity: 2, unitPrice: 950 });
     expect(parsed.discount).toEqual({ type: "fixed", value: 150 });
     expect(parsed.agentId).toBe(ID(700));
     expect(parsed.expectedTotal).toBe(2305);
+    expect(parsed.staffNote).toBe("checked Rx");
+    expect(parsed.payments[0]!.note).toBe("from Rahim");
+    expect(parsed.payments[1]!.note).toBeNull();
+    expect(parsed.draftId).toBeNull();
   });
 
   it("a discount type without a value is no discount; no note and no agent are left out", () => {
     let cart = cartOf(product(1));
     cart = updateLine(cart, "k1", { discountType: "fixed", discountValue: " " });
     cart = { ...cart, discountType: "percent", discountValue: "" };
-    const body = saleBody(cart, [], " ", 1000);
+    const body = saleBody(cart, [], { note: " ", staffNote: "  " }, 1000);
     expect(body.lines[0]!.discount).toEqual({ type: "none", value: "" });
     expect(body.discount).toEqual({ type: "none", value: "" });
     expect(body.note).toBeUndefined();
+    expect(body.staffNote).toBeUndefined();
     expect(body.agentId).toBeNull();
     expect(body.payments).toEqual([]);
     expect(body.expectedTotal).toBe("10.00");
     expect(SaleInput.safeParse(body).success).toBe(true);
-    expect(saleBody(cart, [], "", 5).expectedTotal).toBe("0.05");
-    expect(saleBody(cart, [], "", 0).expectedTotal).toBe("0.00");
+    expect(saleBody(cart, [], NO_NOTES, 5).expectedTotal).toBe("0.05");
+    expect(saleBody(cart, [], NO_NOTES, 0).expectedTotal).toBe("0.00");
   });
 
   it("a shown total that is not money is refused; none at all is allowed", () => {
-    const body = saleBody(cartOf(product(1)), [], "", 1000);
+    const body = saleBody(cartOf(product(1)), [], NO_NOTES, 1000);
     expect(SaleInput.parse({ ...body, expectedTotal: undefined }).expectedTotal).toBeNull();
     expect(SaleInput.parse({ ...body, expectedTotal: null }).expectedTotal).toBeNull();
     expect(SaleInput.parse({ ...body, expectedTotal: "0" }).expectedTotal).toBe(0);
@@ -506,5 +519,111 @@ describe("a cart brought up to date", () => {
     expect(refreshProducts(cart, [now]).lines[0]).toMatchObject({ unitId: ID(500), product: now });
     const kept = refreshProducts(updateLine(cart, "k1", { unitId: ID(501) }), [now]);
     expect(kept.lines[0]!.unitId).toBe(ID(501));
+  });
+});
+
+describe("saved carts (D79, D80)", () => {
+  it("a cart saves with its lines, discounts and notes, and opens again the same", () => {
+    const newKey = keys();
+    let cart = addProduct(emptyCart(named()), product(1), newKey).cart;
+    cart = updateLine(cart, "k1", {
+      unitId: ID(501),
+      quantity: "3",
+      price: "9.50",
+      discountType: "percent",
+      discountValue: "12.5",
+    });
+    cart = addProduct(cart, product(2), newKey).cart;
+    cart = {
+      ...cart,
+      discountType: "fixed",
+      discountValue: "1.50",
+      agentId: ID(700),
+      note: " deliver ",
+      staffNote: " regular ",
+    };
+    const body = draftBody(cart, "quotation");
+    expect(body).toMatchObject({
+      kind: "quotation",
+      customerId: ID(901),
+      agentId: ID(700),
+      note: "deliver",
+      staffNote: "regular",
+      discount: { type: "fixed", value: "1.50" },
+    });
+    const parsed = SaleDraftInput.parse(body);
+    const reopened = cartFromDraft(
+      {
+        draft: {
+          id: ID(800),
+          kind: "quotation",
+          refNo: "QT2026/0001",
+          total: 0,
+          note: parsed.note,
+          staffNote: parsed.staffNote,
+          agentId: parsed.agentId,
+          discountType: parsed.discount.type,
+          discountValue: parsed.discount.value,
+          lines: parsed.lines,
+        },
+        customer: named(),
+        products: [product(1), product(2)],
+      },
+      walkIn,
+      keys(),
+    );
+    expect(reopened.missing).toBe(0);
+    expect(reopened.cart.draft).toEqual({ id: ID(800), kind: "quotation", refNo: "QT2026/0001" });
+    expect(draftBody(reopened.cart, "quotation")).toEqual(body);
+    expect(reopened.cart.lines.map((l) => [l.quantity, l.price, l.discountValue])).toEqual([
+      ["3", "9.50", "12.5"],
+      ["1", null, ""],
+    ]);
+    // Selling it names the saved cart.
+    expect(saleBody(reopened.cart, [], NO_NOTES, 100).draftId).toBe(ID(800));
+  });
+
+  it("a product no longer sold is left out; a pack size that went back to the stock unit; no customer = walk-in", () => {
+    const out = cartFromDraft(
+      {
+        draft: {
+          id: ID(801),
+          kind: "draft",
+          refNo: "DR2026/0001",
+          total: 0,
+          note: null,
+          staffNote: null,
+          agentId: null,
+          discountType: "percent",
+          discountValue: 500,
+          lines: [
+            {
+              productId: ID(1),
+              unitId: ID(999),
+              quantity: 2,
+              unitPrice: null,
+              discount: { type: "fixed", value: 150 },
+            },
+            {
+              productId: ID(3),
+              unitId: null,
+              quantity: 1,
+              unitPrice: null,
+              discount: { type: "none", value: 0 },
+            },
+          ],
+        },
+        customer: null,
+        products: [product(1)],
+      },
+      walkIn,
+      keys(),
+    );
+    expect(out.missing).toBe(1);
+    expect(out.cart.customer).toBe(walkIn);
+    expect(out.cart.lines).toHaveLength(1);
+    expect(out.cart.lines[0]).toMatchObject({ unitId: product(1).unitId, discountValue: "1.50" });
+    expect(out.cart.discountValue).toBe("5");
+    expect(out.cart.note).toBe("");
   });
 });

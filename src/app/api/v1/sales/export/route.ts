@@ -37,6 +37,7 @@ export const GET = apiRoute({}, async ({ request, ctx }) => {
       "Added By",
       "Commission Agent",
       "Sell Note",
+      "Staff Note",
     ],
     items.map((s) => [
       formatDisplayDateTime(new Date(s.soldAt)),
@@ -53,6 +54,7 @@ export const GET = apiRoute({}, async ({ request, ctx }) => {
       s.soldByName,
       s.agentName,
       s.note,
+      s.staffNote,
     ]),
   );
 });

@@ -200,6 +200,11 @@ export function Receipt({ sale: s, paper }: { sale: SaleView; paper: Paper }) {
       <p className="mt-2 italic" data-receipt="words">
         {t("sales.receipt.inWords", { words: takaInWords(s.total) })}
       </p>
+      {s.note && (
+        <p className="mt-1 break-words" data-receipt="note">
+          {t("sales.receipt.note", { note: s.note })}
+        </p>
+      )}
       <div className={rule} />
       <footer className="text-center">
         <p>{t("sales.receipt.thanks")}</p>

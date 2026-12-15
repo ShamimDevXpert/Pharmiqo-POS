@@ -29,6 +29,7 @@ import {
   productPack,
   sale,
   saleAllocation,
+  saleDraft,
   saleLine,
   salePayment,
   stockBalance,
@@ -94,6 +95,168 @@ export type SaleResult = {
   change: number;
 };
 
+type CartCheckInput = Pick<SaleInput, "customerId" | "agentId" | "lines" | "discount"> & {
+  expectedTotal?: number | null;
+};
+
+/**
+ * What selling a cart is subject to (D59, D60, D69, D70, D72), shared by posting a sale and by
+ * saving a cart (D79): the customer, the agent, the lines priced as they are now, the totals.
+ * Refuses inactive products, unknown units, price changes and discounts without permission.
+ */
+export async function checkCart(tx: Tx, ctx: StaffContext, input: CartCheckInput) {
+  const org = ctx.organization.id;
+  // Customer: the Walk-in Customer unless one is named.
+  const [customer] = await tx
+    .select({
+      id: contact.id,
+      isDefault: contact.isDefault,
+      isActive: contact.isActive,
+      creditLimit: contact.creditLimit,
+      groupDiscountBp: customerGroup.discountBp,
+    })
+    .from(contact)
+    .leftJoin(customerGroup, eq(customerGroup.id, contact.customerGroupId))
+    .where(
+      and(
+        eq(contact.organizationId, org),
+        inArray(contact.type, ["customer", "both"]),
+        input.customerId ? eq(contact.id, input.customerId) : eq(contact.isDefault, true),
+      ),
+    );
+  if (!customer || !customer.isActive) {
+    throw invalid([{ path: "customerId", message: "Choose an active customer" }]);
+  }
+
+  // D69: the agent and the agent's percentage as it is now.
+  let agent: { id: string; commissionBp: number } | null = null;
+  if (input.agentId) {
+    const [found] = await tx
+      .select({ id: commissionAgent.id, commissionBp: commissionAgent.commissionBp })
+      .from(commissionAgent)
+      .where(and(eq(commissionAgent.organizationId, org), eq(commissionAgent.id, input.agentId)))
+      .for("share");
+    if (!found) throw invalid([{ path: "agentId", message: "Choose a commission agent" }]);
+    agent = found;
+  }
+
+  // Products and pack sizes as they are now.
+  const productIds = [...new Set(input.lines.map((l) => l.productId))];
+  const products = await tx
+    .select({
+      id: product.id,
+      name: product.name,
+      isActive: product.isActive,
+      sellingPrice: product.sellingPrice,
+      unitId: product.unitId,
+      unitName: unit.name,
+    })
+    .from(product)
+    .innerJoin(unit, eq(unit.id, product.unitId))
+    .where(and(eq(product.organizationId, org), inArray(product.id, productIds)));
+  const productById = new Map(products.map((p) => [p.id, p]));
+  const packs = await tx
+    .select({
+      productId: productPack.productId,
+      unitId: productPack.unitId,
+      quantity: productPack.quantity,
+      unitName: unit.name,
+    })
+    .from(productPack)
+    .innerJoin(unit, eq(unit.id, productPack.unitId))
+    .where(and(eq(productPack.organizationId, org), inArray(productPack.productId, productIds)));
+  const packOf = (productId: string, unitId: string) =>
+    packs.find((p) => p.productId === productId && p.unitId === unitId);
+
+  const issues: Issue[] = [];
+  const priced = input.lines.map((l, i) => {
+    const p = productById.get(l.productId);
+    if (!p || !p.isActive) {
+      issues.push({
+        path: `lines.${i}.productId`,
+        message: p ? `${p.name} is no longer sold` : "Product not found",
+      });
+      return null;
+    }
+    // The product's own stock unit may be named; it is the same as naming none.
+    const unitId = l.unitId === p.unitId ? null : l.unitId;
+    const pack = unitId ? packOf(l.productId, unitId) : null;
+    if (unitId && !pack) {
+      issues.push({
+        path: `lines.${i}.unitId`,
+        message: `${p.name} is not sold in this unit`,
+      });
+      return null;
+    }
+    return {
+      line: l,
+      product: p,
+      packQuantity: pack?.quantity ?? 1,
+      unitName: pack?.unitName ?? p.unitName,
+      unitPrice: l.unitPrice ?? p.sellingPrice,
+    };
+  });
+  if (issues.length) throw invalid(issues);
+  const lines = priced.map((l) => l!);
+
+  // D59: another price than the product's own needs the permission.
+  if (!canChangePrice(ctx) && lines.some((l) => l.unitPrice !== l.product.sellingPrice)) {
+    throw forbidden("PRICE_OVERRIDE", "You are not allowed to change the selling price.");
+  }
+
+  let totals;
+  try {
+    totals = saleTotals(
+      lines.map((l) => ({
+        enteredQuantity: l.line.quantity,
+        packQuantity: l.packQuantity,
+        unitPrice: l.unitPrice,
+        discount: l.line.discount,
+      })),
+      input.discount,
+    );
+  } catch (err) {
+    if (err instanceof RangeError) throw invalid([{ path: "lines", message: err.message }]);
+    throw err;
+  }
+  // D72: never post at another total than the one the seller was shown.
+  if (
+    input.expectedTotal !== null &&
+    input.expectedTotal !== undefined &&
+    input.expectedTotal !== totals.total
+  ) {
+    throw new DomainError(
+      409,
+      "TOTAL_CHANGED",
+      `The total is now ${formatTaka(totals.total)}, not ${formatTaka(input.expectedTotal)}: a price has changed. Check the cart and take the payment again.`,
+      { total: totals.total, expectedTotal: input.expectedTotal },
+    );
+  }
+
+  // D70: a percentage on the invoice up to the customer's group discount is the business's
+  // own rate for that customer: no permission and no personal maximum apply to it.
+  const groupRate =
+    input.discount.type === "percent" && input.discount.value <= (customer.groupDiscountBp ?? 0);
+  // D60: other discounts need the permission and stay within the personal maximum.
+  const discounted = totals.lineDiscounts > 0 || (totals.discountAmount > 0 && !groupRate);
+  if (discounted && !canDiscount(ctx)) {
+    throw forbidden("DISCOUNT_NOT_ALLOWED", "You are not allowed to give discounts.");
+  }
+  const overLimit =
+    totals.lines.some(
+      (l, i) => !withinDiscountLimit(lines[i]!.line.discount, l.gross, ctx.maxDiscountBp),
+    ) ||
+    (!groupRate && !withinDiscountLimit(input.discount, totals.subtotal, ctx.maxDiscountBp));
+  if (overLimit) {
+    throw forbidden(
+      "DISCOUNT_LIMIT",
+      "This discount is above the maximum you are allowed to give.",
+    );
+  }
+
+  return { customer, agent, lines, totals, groupRate, productIds };
+}
+
 /**
  * D58: post a sale in the caller's open register. Everything is recalculated here from the
  * products, the stock and the payments; the request only says what, how many and how it is paid.
@@ -132,153 +295,45 @@ export async function postSale(
       const branchId = register.branchId;
       const today = businessDate(new Date());
 
-      // Customer: the Walk-in Customer unless one is named.
-      const [customer] = await tx
-        .select({
-          id: contact.id,
-          isDefault: contact.isDefault,
-          isActive: contact.isActive,
-          creditLimit: contact.creditLimit,
-          groupDiscountBp: customerGroup.discountBp,
-        })
-        .from(contact)
-        .leftJoin(customerGroup, eq(customerGroup.id, contact.customerGroupId))
-        .where(
-          and(
-            eq(contact.organizationId, org),
-            inArray(contact.type, ["customer", "both"]),
-            input.customerId ? eq(contact.id, input.customerId) : eq(contact.isDefault, true),
-          ),
-        );
-      if (!customer || !customer.isActive) {
-        throw invalid([{ path: "customerId", message: "Choose an active customer" }]);
-      }
+      const { customer, agent, lines, totals, groupRate, productIds } = await checkCart(
+        tx,
+        ctx,
+        input,
+      );
 
-      // D69: the agent and the agent's percentage as it is now.
-      let agent: { id: string; commissionBp: number } | null = null;
-      if (input.agentId) {
+      // D80: the saved cart this sale comes from is held until it is marked sold below, so
+      // two checkouts of one draft cannot both succeed.
+      let draft: { id: string; refNo: string } | null = null;
+      if (input.draftId) {
         const [found] = await tx
-          .select({ id: commissionAgent.id, commissionBp: commissionAgent.commissionBp })
-          .from(commissionAgent)
-          .where(
-            and(eq(commissionAgent.organizationId, org), eq(commissionAgent.id, input.agentId)),
-          )
-          .for("share");
-        if (!found) throw invalid([{ path: "agentId", message: "Choose a commission agent" }]);
-        agent = found;
-      }
-
-      // Products and pack sizes as they are now.
-      const productIds = [...new Set(input.lines.map((l) => l.productId))];
-      const products = await tx
-        .select({
-          id: product.id,
-          name: product.name,
-          isActive: product.isActive,
-          sellingPrice: product.sellingPrice,
-          unitId: product.unitId,
-          unitName: unit.name,
-        })
-        .from(product)
-        .innerJoin(unit, eq(unit.id, product.unitId))
-        .where(and(eq(product.organizationId, org), inArray(product.id, productIds)));
-      const productById = new Map(products.map((p) => [p.id, p]));
-      const packs = await tx
-        .select({
-          productId: productPack.productId,
-          unitId: productPack.unitId,
-          quantity: productPack.quantity,
-          unitName: unit.name,
-        })
-        .from(productPack)
-        .innerJoin(unit, eq(unit.id, productPack.unitId))
-        .where(
-          and(eq(productPack.organizationId, org), inArray(productPack.productId, productIds)),
-        );
-      const packOf = (productId: string, unitId: string) =>
-        packs.find((p) => p.productId === productId && p.unitId === unitId);
-
-      const issues: Issue[] = [];
-      const priced = input.lines.map((l, i) => {
-        const p = productById.get(l.productId);
-        if (!p || !p.isActive) {
-          issues.push({
-            path: `lines.${i}.productId`,
-            message: p ? `${p.name} is no longer sold` : "Product not found",
-          });
-          return null;
+          .select({
+            id: saleDraft.id,
+            refNo: saleDraft.refNo,
+            status: saleDraft.status,
+            branchId: saleDraft.branchId,
+            createdBy: saleDraft.createdBy,
+          })
+          .from(saleDraft)
+          .where(and(eq(saleDraft.organizationId, org), eq(saleDraft.id, input.draftId)))
+          .for("update");
+        if (!found || found.createdBy !== ctx.user.id) {
+          throw new DomainError(404, "DRAFT_NOT_FOUND", "Saved cart not found.");
         }
-        // The product's own stock unit may be named; it is the same as naming none.
-        const unitId = l.unitId === p.unitId ? null : l.unitId;
-        const pack = unitId ? packOf(l.productId, unitId) : null;
-        if (unitId && !pack) {
-          issues.push({
-            path: `lines.${i}.unitId`,
-            message: `${p.name} is not sold in this unit`,
-          });
-          return null;
+        if (found.status !== "open") {
+          throw new DomainError(
+            409,
+            "DRAFT_SOLD",
+            `${found.refNo} has already been sold. Start a new sale.`,
+          );
         }
-        return {
-          line: l,
-          product: p,
-          packQuantity: pack?.quantity ?? 1,
-          unitName: pack?.unitName ?? p.unitName,
-          unitPrice: l.unitPrice ?? p.sellingPrice,
-        };
-      });
-      if (issues.length) throw invalid(issues);
-      const lines = priced.map((l) => l!);
-
-      // D59: another price than the product's own needs the permission.
-      if (!canChangePrice(ctx) && lines.some((l) => l.unitPrice !== l.product.sellingPrice)) {
-        throw forbidden("PRICE_OVERRIDE", "You are not allowed to change the selling price.");
-      }
-
-      let totals;
-      try {
-        totals = saleTotals(
-          lines.map((l) => ({
-            enteredQuantity: l.line.quantity,
-            packQuantity: l.packQuantity,
-            unitPrice: l.unitPrice,
-            discount: l.line.discount,
-          })),
-          input.discount,
-        );
-      } catch (err) {
-        if (err instanceof RangeError) throw invalid([{ path: "lines", message: err.message }]);
-        throw err;
-      }
-      // D72: never post at another total than the one the seller was shown.
-      if (input.expectedTotal !== null && input.expectedTotal !== totals.total) {
-        throw new DomainError(
-          409,
-          "TOTAL_CHANGED",
-          `The total is now ${formatTaka(totals.total)}, not ${formatTaka(input.expectedTotal)}: a price has changed. Check the cart and take the payment again.`,
-          { total: totals.total, expectedTotal: input.expectedTotal },
-        );
-      }
-
-      // D70: a percentage on the invoice up to the customer's group discount is the business's
-      // own rate for that customer: no permission and no personal maximum apply to it.
-      const groupRate =
-        input.discount.type === "percent" &&
-        input.discount.value <= (customer.groupDiscountBp ?? 0);
-      // D60: other discounts need the permission and stay within the personal maximum.
-      const discounted = totals.lineDiscounts > 0 || (totals.discountAmount > 0 && !groupRate);
-      if (discounted && !canDiscount(ctx)) {
-        throw forbidden("DISCOUNT_NOT_ALLOWED", "You are not allowed to give discounts.");
-      }
-      const overLimit =
-        totals.lines.some(
-          (l, i) => !withinDiscountLimit(lines[i]!.line.discount, l.gross, ctx.maxDiscountBp),
-        ) ||
-        (!groupRate && !withinDiscountLimit(input.discount, totals.subtotal, ctx.maxDiscountBp));
-      if (overLimit) {
-        throw forbidden(
-          "DISCOUNT_LIMIT",
-          "This discount is above the maximum you are allowed to give.",
-        );
+        if (found.branchId !== branchId) {
+          throw new DomainError(
+            409,
+            "DRAFT_OTHER_BRANCH",
+            `${found.refNo} belongs to another business location.`,
+          );
+        }
+        draft = { id: found.id, refNo: found.refNo };
       }
 
       // D63: payments, change and what stays due.
@@ -398,6 +453,7 @@ export async function postSale(
           cashTendered: settlement.cashTendered,
           changeGiven: settlement.change,
           note: input.note,
+          staffNote: input.staffNote,
           agentId: agent?.id ?? null,
           agentCommissionBp: agent?.commissionBp ?? null,
         })
@@ -463,9 +519,16 @@ export async function postSale(
             amount: p.amount,
             paidOn: today,
             reference: input.payments[p.index]!.reference,
+            note: input.payments[p.index]!.note,
             createdBy: ctx.user.id,
           })),
         );
+      }
+      if (draft) {
+        await tx
+          .update(saleDraft)
+          .set({ status: "sold", saleId: header.id })
+          .where(eq(saleDraft.id, draft.id));
       }
       await tx.insert(auditEvent).values({
         organizationId: org,
@@ -487,6 +550,8 @@ export async function postSale(
           lineDiscounts: totals.lineDiscounts,
           discountAmount: totals.discountAmount,
           priceChanged: lines.some((l) => l.unitPrice !== l.product.sellingPrice),
+          draftId: draft?.id ?? null,
+          draftRef: draft?.refNo ?? null,
         },
       });
       return {
@@ -546,6 +611,10 @@ export type SaleView = {
   paid: number;
   due: number;
   note: string | null;
+  /** D84: never printed. */
+  staffNote: string | null;
+  /** D80: the draft, quotation or suspended sale this sale was made from. */
+  draftRef: string | null;
   lines: {
     id: string;
     lineNo: number;
@@ -574,6 +643,7 @@ export type SaleView = {
     amount: number;
     paidOn: string;
     reference: string | null;
+    note: string | null;
   }[];
 };
 
@@ -614,6 +684,10 @@ export async function getSale(ctx: StaffContext, id: string): Promise<SaleView> 
       cashTendered: sale.cashTendered,
       change: sale.changeGiven,
       note: sale.note,
+      staffNote: sale.staffNote,
+      draftRef: sql<
+        string | null
+      >`(select d.ref_no from sale_draft d where d.sale_id = "sale"."id")`,
     })
     .from(sale)
     .innerJoin(branch, eq(branch.id, sale.branchId))
@@ -646,6 +720,7 @@ export async function getSale(ctx: StaffContext, id: string): Promise<SaleView> 
         amount: salePayment.amount,
         paidOn: salePayment.paidOn,
         reference: salePayment.reference,
+        note: salePayment.note,
       })
       .from(salePayment)
       .where(eq(salePayment.saleId, id))

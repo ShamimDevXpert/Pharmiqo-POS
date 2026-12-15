@@ -47,6 +47,7 @@ const COLUMNS: Col[] = [
   { key: "seller", labelKey: "saleList.col.seller", sort: "seller" },
   { key: "agent", labelKey: "saleList.col.agent", sort: null },
   { key: "note", labelKey: "saleList.col.note", sort: null },
+  { key: "staffNote", labelKey: "saleList.col.staffNote", sort: null },
 ];
 
 const BADGE: Record<SalePaymentStatus, string> = {
@@ -330,6 +331,7 @@ export default async function SalesListPage(props: {
                   seller: s.soldByName,
                   agent: s.agentName ?? "",
                   note: s.note ?? "",
+                  staffNote: s.staffNote ?? "",
                 };
                 return (
                   <tr

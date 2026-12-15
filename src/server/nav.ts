@@ -131,6 +131,18 @@ const NAV: (NavLink | NavGroup)[] = [
         icon: "salesList",
         permission: ["pos.sell", "sales.view"],
       },
+      {
+        href: "/sales/drafts",
+        labelKey: "nav.drafts",
+        icon: "drafts",
+        permission: ["pos.sell", "sales.view"],
+      },
+      {
+        href: "/sales/quotations",
+        labelKey: "nav.quotations",
+        icon: "quotations",
+        permission: ["pos.sell", "sales.view"],
+      },
       { href: "/pos", labelKey: "nav.pos", icon: "pos", permission: "pos.sell" },
       {
         href: "/registers/current",

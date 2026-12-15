@@ -170,6 +170,12 @@ export async function ViewSalePage(props: { id: string }) {
         ] as [MessageKey, React.ReactNode][])
       : []),
     ...(s.note ? ([["sales.field.note", s.note]] as [MessageKey, React.ReactNode][]) : []),
+    ...(s.staffNote
+      ? ([["sales.field.staffNote", s.staffNote]] as [MessageKey, React.ReactNode][])
+      : []),
+    ...(s.draftRef
+      ? ([["sales.field.fromDraft", s.draftRef]] as [MessageKey, React.ReactNode][])
+      : []),
   ];
   const totals: [string, string, string][] = [
     ["gross", t("sales.gross"), formatTaka(s.gross)],
@@ -339,7 +345,12 @@ export async function ViewSalePage(props: { id: string }) {
                       <th scope="row" className={`${td} text-left font-normal`}>
                         {t(`payments.method.${p.method}`)}
                       </th>
-                      <td className={`${td} break-all`}>{p.reference ?? "—"}</td>
+                      <td className={`${td} break-all`}>
+                        {p.reference ?? "—"}
+                        {p.note && (
+                          <span className="block text-xs break-words text-muted">{p.note}</span>
+                        )}
+                      </td>
                       <td className={`${td} text-right font-semibold tabular-nums`}>
                         {formatTaka(p.amount)}
                       </td>

@@ -105,6 +105,8 @@ const SalePayment = z.object({
     }),
   /** Card slip number, transaction id and the like. */
   reference: optionalText(60),
+  /** D84: the payment note of this row. */
+  note: optionalText(200),
 });
 
 export const SaleInput = z
@@ -130,6 +132,13 @@ export const SaleInput = z
       .optional()
       .default([]),
     note: optionalText(300),
+    /** D84: for the staff only, never printed. */
+    staffNote: optionalText(300),
+    /** D80: the saved cart this sale comes from; it is marked sold with the sale. */
+    draftId: z
+      .uuid("Invalid saved cart")
+      .nullish()
+      .transform((v) => v ?? null),
     /**
      * D72: the total the seller was shown. When prices have changed since, the sale is refused
      * instead of being posted at another amount.
@@ -159,6 +168,56 @@ export const SaleInput = z
     }
   });
 export type SaleInput = z.infer<typeof SaleInput>;
+
+export const SALE_DRAFT_KINDS = ["draft", "quotation", "suspended"] as const;
+export type SaleDraftKind = (typeof SALE_DRAFT_KINDS)[number];
+
+/** D79: a cart saved as a draft, a quotation or a suspended sale. */
+export const SaleDraftInput = z.object({
+  kind: z.enum(SALE_DRAFT_KINDS, "Choose draft, quotation or suspend"),
+  customerId: z
+    .uuid("Choose a customer")
+    .nullish()
+    .transform((v) => v ?? null),
+  lines: z
+    .array(SaleLine, "Add at least one product")
+    .min(1, "Add at least one product")
+    .max(MAX_SALE_LINES, `At most ${MAX_SALE_LINES} lines on one sale`),
+  discount: Discount,
+  agentId: z
+    .uuid("Choose a commission agent")
+    .nullish()
+    .transform((v) => v ?? null),
+  note: optionalText(300),
+  staffNote: optionalText(300),
+});
+export type SaleDraftInput = z.infer<typeof SaleDraftInput>;
+
+/** D82: Drafts and Quotations lists. */
+export const SaleDraftListQuery = z.object({
+  q: z.string().trim().max(100).optional().default(""),
+  branch: idOrAll("Invalid business location"),
+  customer: idOrAll("Invalid customer"),
+  seller: z
+    .string()
+    .trim()
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]*$/, "Invalid user")
+    .optional()
+    .default(""),
+  /** open = not sold yet; sold = became a sale. */
+  status: z.enum(["all", "open", "sold"]).optional().default("open"),
+  from: filterDate,
+  to: filterDate,
+  page: z.coerce.number().int().min(1).max(100000).optional().default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .refine((n) => [10, 25, 50, 100].includes(n), "Invalid page size")
+    .optional()
+    .default(25),
+});
+export type SaleDraftListQuery = z.infer<typeof SaleDraftListQuery>;
 
 const optionalId = (message: string) =>
   z

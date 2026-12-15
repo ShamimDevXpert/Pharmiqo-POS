@@ -16,6 +16,16 @@ export function saleReference(year: number, n: number): string {
   return `INV${year}/${String(n).padStart(4, "0")}`;
 }
 
+/** D79: DR2026/0001 (draft), QT2026/0001 (quotation), SP2026/0001 (suspended sale). */
+export function draftReference(
+  kind: "draft" | "quotation" | "suspended",
+  year: number,
+  n: number,
+): string {
+  const prefix = kind === "draft" ? "DR" : kind === "quotation" ? "QT" : "SP";
+  return `${prefix}${year}/${String(n).padStart(4, "0")}`;
+}
+
 /** Q4 / D62: a batch can be sold until the day before its expiry date; no date = no expiry. */
 export function isSellable(expiryDate: string | null, today: string): boolean {
   return expiryDate === null || expiryDate > today;
