@@ -366,7 +366,7 @@ function PosPreview() {
           <span className="rounded-lg border border-line py-2 text-navy">Card</span>
         </div>
       </div>
-      <div className="card absolute -top-5 -left-5 hidden items-center gap-3 rounded-2xl px-4 py-3 sm:flex">
+      <div className="card absolute right-6 -bottom-11 hidden items-center gap-3 rounded-2xl px-4 py-3 sm:flex">
         <span className="grid size-9 place-items-center rounded-xl bg-amber-50 text-amber-700">
           <CalendarClock className="size-5" />
         </span>
