@@ -17,6 +17,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:generate": "drizzle-kit generate",
     "db:seed": "tsx --conditions=react-server scripts/seed.ts",
+    "db:deploy": "tsx --conditions=react-server scripts/deploy-db.ts",
     "db:check": "drizzle-kit check",
     "owner:create": "tsx --conditions=react-server scripts/create-owner.ts"
   },
