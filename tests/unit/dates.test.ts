@@ -3,6 +3,7 @@ import {
   businessDate,
   formatDisplayDate,
   formatDisplayDateTime,
+  shiftIsoDate,
   isValidIsoDate,
   parseDisplayDate,
 } from "@/lib/dates";
@@ -31,5 +32,17 @@ describe("display dates (DD-MM-YYYY)", () => {
   });
   it("formats an instant with 12-hour time", () => {
     expect(formatDisplayDateTime(new Date("2026-12-11T15:06:00Z"))).toBe("11-12-2026 09:06 PM");
+  });
+});
+
+describe("shiftIsoDate", () => {
+  it("moves across month, year and leap-day boundaries", () => {
+    expect(shiftIsoDate("2026-12-16", -6)).toBe("2026-12-10");
+    expect(shiftIsoDate("2027-01-03", -6)).toBe("2026-12-28");
+    expect(shiftIsoDate("2028-03-01", -1)).toBe("2028-02-29");
+    expect(shiftIsoDate("2026-12-31", 1)).toBe("2027-01-01");
+  });
+  it("rejects an impossible date", () => {
+    expect(() => shiftIsoDate("2026-02-30", 1)).toThrow(RangeError);
   });
 });
