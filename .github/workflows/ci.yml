@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pharmiqo
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: pharmiqo_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pharmiqo" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CI: "1"
+      DATABASE_URL: postgres://pharmiqo:ci_only_password@localhost:5432/pharmiqo_test
+      TEST_DATABASE_URL: postgres://pharmiqo:ci_only_password@localhost:5432/pharmiqo_test
+      BETTER_AUTH_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
+      BETTER_AUTH_URL: http://localhost:3100
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: CLI smoke (migrate + seed twice on a fresh database)
+        run: |
+          psql postgres://pharmiqo:ci_only_password@localhost:5432/postgres -c 'create database pharmiqo_cli_test'
+          DATABASE_URL=postgres://pharmiqo:ci_only_password@localhost:5432/pharmiqo_cli_test npm run db:migrate
+          DATABASE_URL=postgres://pharmiqo:ci_only_password@localhost:5432/pharmiqo_cli_test npm run db:seed
+          DATABASE_URL=postgres://pharmiqo:ci_only_password@localhost:5432/pharmiqo_cli_test npm run db:seed
+      - run: npm run test:unit
+      - run: npm run test:integration
+      - run: npm run db:check
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - name: Dependency audit (production, high+)
+        run: npm audit --omit=dev --audit-level=high

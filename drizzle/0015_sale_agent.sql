@@ -1,0 +1,4 @@
+ALTER TABLE "sale" ADD COLUMN "agent_id" uuid;--> statement-breakpoint
+ALTER TABLE "sale" ADD COLUMN "agent_commission_bp" integer;--> statement-breakpoint
+ALTER TABLE "sale" ADD CONSTRAINT "sale_agent_fk" FOREIGN KEY ("agent_id","organization_id") REFERENCES "public"."commission_agent"("id","organization_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sale" ADD CONSTRAINT "sale_agent_snapshot" CHECK (("sale"."agent_id" is null) = ("sale"."agent_commission_bp" is null) and ("sale"."agent_commission_bp" is null or "sale"."agent_commission_bp" between 0 and 10000));
