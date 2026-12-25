@@ -20,6 +20,28 @@ npm ci
 npm run dev                         # http://localhost:3000
 ```
 
+## Production deployment
+
+The app runs on Vercel (functions in Singapore) with a PostgreSQL 16 database in the same region.
+Pushing to `main` deploys. The build first runs `npm run db:deploy` (`scripts/deploy-db.ts`): it
+applies pending migrations and, on an empty database only, creates the business and its Owner login.
+Preview builds never touch the database.
+
+Set these for the **Production** environment only:
+
+| Variable                                               | Value                                                          |
+| ------------------------------------------------------ | -------------------------------------------------------------- |
+| `DATABASE_URL`                                         | Pooled connection, `?sslmode=require` (no `channel_binding`)   |
+| `DATABASE_URL_UNPOOLED`                                | Direct connection, used for migrations                         |
+| `BETTER_AUTH_SECRET`                                   | `openssl rand -base64 32`                                      |
+| `BETTER_AUTH_URL`                                      | The live address, `https://…`                                  |
+| `SETUP_ORG_NAME`, `SETUP_ORG_NAME_BN`                  | Business name as printed on receipts (Bangla name is optional) |
+| `SETUP_BRANCH_NAME`, `_ADDRESS`, `_PHONE`              | First location; optional, the name defaults to "Main Branch"   |
+| `SETUP_OWNER_NAME`, `_USERNAME`, `_EMAIL`, `_PASSWORD` | First Owner login; password of 12 characters or more           |
+
+Remove `SETUP_OWNER_PASSWORD` once the Owner has signed in. `/api/v1/health` reports whether the app
+reaches its database.
+
 ## Quality gates
 
 | Command                    | What it checks                                                                        |
