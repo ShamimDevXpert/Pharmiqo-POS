@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Forbidden } from "@/components/forbidden";
 import { ProductForm, type ProductFormValues } from "@/components/products/product-form";
+import { PositionSection } from "@/components/stock/position-section";
 import { ProductStockSection } from "@/components/stock/product-stock";
 import { BARCODE_TYPE_LABELS } from "@/lib/barcode";
 import { addedOn } from "@/lib/contacts";
@@ -20,6 +21,7 @@ import {
   productFormOptions,
   type Product,
 } from "@/server/domain/products";
+import { productPositions } from "@/server/domain/product-positions";
 import { canViewStock, productStock } from "@/server/domain/stock";
 
 async function loadProduct(ctx: StaffContext, id: string): Promise<Product> {
@@ -187,6 +189,7 @@ export async function ViewProductPage(props: { id: string; saved?: string }) {
     ["products.col.added", addedOn(p.createdAt)],
   ];
   const stock = canViewStock(ctx) ? await productStock(ctx, p.id) : null;
+  const positions = stock ? await productPositions(ctx, p.id) : [];
   const mayOpen = ctx.permissions.has("stock.opening") && p.isActive;
   const notices: Record<string, MessageKey> = {
     created: "products.created",
@@ -246,6 +249,15 @@ export async function ViewProductPage(props: { id: string; saved?: string }) {
           stock={stock}
           productName={productLabel(p)}
           openingHref={mayOpen ? `/products/${p.id}/opening-stock` : null}
+        />
+      )}
+      {positions.length > 0 && (
+        <PositionSection
+          productId={p.id}
+          productName={productLabel(p)}
+          positions={positions}
+          general={p.rackLocation}
+          mayEdit={ctx.permissions.has("catalog.manage")}
         />
       )}
     </div>

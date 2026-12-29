@@ -95,7 +95,7 @@ test.describe("stock report, stock expiry and dashboard alerts (M04.05)", () => 
     const s = await seed(page, baseURL!, project);
 
     // Stock Report: one row per location.
-    await openNav(page, "Products", "Stock Report", isDesktop);
+    await openNav(page, "Inventory & Expiry", "Stock Report", isDesktop);
     await expect(page).toHaveURL(/\/stock$/);
     await expect(page.getByRole("heading", { name: "Stock Report", level: 1 })).toBeVisible();
     const search = page.getByRole("searchbox", { name: "Search" });
@@ -138,7 +138,7 @@ test.describe("stock report, stock expiry and dashboard alerts (M04.05)", () => 
       `/api/v1/stock/report/export?view=in&q=${encodeURIComponent(`stokvex ${s.tag}`)}`,
     );
     expect(await csv.text()).toMatch(
-      new RegExp(`${s.held},[^,]+,Main Branch,,,7,Cap,10,Low,${dhaka(-2).shown},17\\.50`),
+      new RegExp(`${s.held},[^,]+,Main Branch,,,,7,Cap,10,Low,${dhaka(-2).shown},17\\.50`),
     );
 
     // Stock Expiry: one row per batch, the expired one first.

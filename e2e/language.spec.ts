@@ -1,16 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { chooseLanguage, signIn } from "./helpers";
 
 // D107. This spec also guards `currentLocale()`, which reads a store inside Next.js.
-const PHONE = (project: string) => project === "phone-360";
-
-async function choose(page: Page, name: string, project: string) {
-  if (PHONE(project)) {
-    await page.getByRole("button", { name: /^(Account menu|অ্যাকাউন্ট মেনু)$/ }).click();
-    await page.getByRole("menuitem", { name }).click();
-  } else await page.getByRole("button", { name, exact: true }).click();
-}
 
 test("Bangla and back: server and browser texts agree, and the choice is kept", async ({
   page,
@@ -25,7 +17,7 @@ test("Bangla and back: server and browser texts agree, and the choice is kept", 
   await signIn(page, "owner");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   try {
-    await choose(page, "বাংলা", project);
+    await chooseLanguage(page, "বাংলা", project);
     await expect(page.locator("html")).toHaveAttribute("lang", "bn");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("স্বাগতম, Owner Demo");
     // The name of the branch in Bangla, where it was entered.
@@ -38,6 +30,8 @@ test("Bangla and back: server and browser texts agree, and the choice is kept", 
       ["/purchases/new", "ক্রয় যোগ করুন"],
       ["/sales", "সব বিক্রয়"],
       ["/stock/expiry", "স্টকের মেয়াদ"],
+      ["/stock-transfers/new", "স্টক স্থানান্তর যোগ"],
+      ["/stock-adjustments/new", "স্টক সমন্বয় যোগ"],
       ["/roles/new", "ভূমিকা যোগ করুন"],
     ] as const) {
       // The HTML of the server is already Bangla, so nothing changes under the reader.
@@ -70,7 +64,7 @@ test("Bangla and back: server and browser texts agree, and the choice is kept", 
     await expect(cashier.locator("html")).toHaveAttribute("lang", "en");
     await third.close();
 
-    await choose(page, "English", project);
+    await chooseLanguage(page, "English", project);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add role");
     expect(problems).toEqual([]);

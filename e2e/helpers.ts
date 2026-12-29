@@ -25,3 +25,10 @@ export async function openNav(page: Page, group: string, link: string, isDesktop
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
   await nav.getByRole("link", { name: link }).click();
 }
+
+export async function chooseLanguage(page: Page, name: string, project: string) {
+  if (project === "phone-360") {
+    await page.getByRole("button", { name: /^(Account menu|অ্যাকাউন্ট মেনু)$/ }).click();
+    await page.getByRole("menuitem", { name }).click();
+  } else await page.getByRole("button", { name, exact: true }).click();
+}

@@ -155,6 +155,13 @@
       "when": 1798521423742,
       "tag": "0021_accounts_and_returns",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798523781561,
+      "tag": "0022_stock_transfers_and_adjustments",
+      "breakpoints": true
     }
   ]
 }

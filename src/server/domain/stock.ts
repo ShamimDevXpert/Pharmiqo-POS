@@ -52,6 +52,9 @@ export type StockEntry = {
   quantity: number;
   unitCost: number;
   note?: string | null;
+  /** The document of a `transfer_*` or `adjustment_*` movement. */
+  transferId?: string;
+  adjustmentId?: string;
 };
 
 /**
@@ -77,6 +80,8 @@ export async function postStock(tx: Tx, ctx: StaffContext, entries: StockEntry[]
       unitCost: e.unitCost,
       businessDate: today,
       note: e.note ?? null,
+      transferId: e.transferId ?? null,
+      adjustmentId: e.adjustmentId ?? null,
       actorUserId: ctx.user.id,
     })),
   );
@@ -322,7 +327,8 @@ export type ProductStock = {
   unitShortName: string;
   costVisible: boolean;
   total: number;
-  branches: { id: string; name: string; quantity: number }[];
+  /** `onTheWay` = units of transfers sent to it and not received yet; not part of any quantity. */
+  branches: { id: string; name: string; quantity: number; onTheWay: number }[];
   /** Batches with stock, first to expire first (the order they should be sold in). */
   batches: StockBatch[];
 };
@@ -366,6 +372,15 @@ export async function productStock(ctx: StaffContext, productId: string): Promis
         )
         .orderBy(sql`${batch.expiryDate} asc nulls last`, asc(batch.createdAt), asc(batch.id))
     : [];
+  const coming = new Map(
+    (
+      await db.execute<{ id: string; units: string }>(sql`
+        select s.to_branch_id id, sum(l.quantity)::text units
+        from stock_transfer s join stock_transfer_line l on l.transfer_id = s.id
+        where s.organization_id = ${org} and s.status = 'in_transit' and l.product_id = ${productId}
+        group by s.to_branch_id`)
+    ).map((r) => [r.id, Number(r.units)]),
+  );
   const today = businessDate(new Date());
   const soonDays = await expiryAlertDays(org);
   const costVisible = canSeeCost(ctx);
@@ -381,6 +396,7 @@ export async function productStock(ctx: StaffContext, productId: string): Promis
       id: b.id,
       name: b.name,
       quantity: perBranch.get(b.id) ?? 0,
+      onTheWay: coming.get(b.id) ?? 0,
     })),
     batches: rows.map((r) => ({
       id: r.id,

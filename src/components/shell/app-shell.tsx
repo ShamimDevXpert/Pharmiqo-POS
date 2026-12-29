@@ -45,6 +45,11 @@ import {
   ShieldAlert,
   Undo,
   Wallet,
+  ArrowLeftRight,
+  ListChecks,
+  SlidersHorizontal,
+  Truck,
+  Warehouse,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -96,6 +101,11 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   customerDues: HandCoins,
   supplierDues: Landmark,
   openingBalances: BookOpen,
+  inventory: Warehouse,
+  stockTransfers: ArrowLeftRight,
+  transferList: Truck,
+  stockAdjustments: SlidersHorizontal,
+  adjustmentList: ListChecks,
   settings: Settings,
 };
 

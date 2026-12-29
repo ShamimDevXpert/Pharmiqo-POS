@@ -557,15 +557,15 @@ describe("stock report, stock expiry and alerts (M04.05)", () => {
     ).text();
     const lines = csv.trim().split(/\r?\n/);
     expect(lines[0]!.replace(/^﻿/, "")).toBe(
-      "Product,SKU,Location,Category,Brand,Current Stock,Unit,Alert Quantity,Status,Earliest Expiry,Stock Value",
+      "Product,SKU,Location,Rack / Row / Position,Category,Brand,Current Stock,Unit,Alert Quantity,Status,Earliest Expiry,Stock Value",
     );
     expect(lines).toHaveLength(5);
     expect(lines[1]).toMatch(
       new RegExp(
-        `^Napa 500 mg,[^,]+,Main,Analgesic,Beximco,45,Tab,20,In stock,${formatDisplayDate(inDays(10))},42\\.00$`,
+        `^Napa 500 mg,[^,]+,Main,,Analgesic,Beximco,45,Tab,20,In stock,${formatDisplayDate(inDays(10))},42\\.00$`,
       ),
     );
-    expect(lines[3]).toMatch(/^Seclo,[^,]+,Main,,,5,Tab,5,Low,,10\.00$/);
+    expect(lines[3]).toMatch(/^Seclo,[^,]+,Main,,,,5,Tab,5,Low,,10\.00$/);
     const xlsx = await exportReport(
       req("GET", "/api/v1/stock/report/export?format=xlsx", { who: "owner_a" }),
       noParams,

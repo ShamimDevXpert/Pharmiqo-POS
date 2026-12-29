@@ -47,6 +47,11 @@ export function ProductStockSection(props: {
             <dt className="text-xs font-semibold tracking-wide text-muted uppercase">{b.name}</dt>
             <dd data-stock-branch={b.name} className="mt-0.5 text-base font-semibold tabular-nums">
               {b.quantity} {unit}
+              {b.onTheWay > 0 && (
+                <span className="block text-xs font-normal text-muted">
+                  {t("stock.onTheWay", { quantity: String(b.onTheWay), unit })}
+                </span>
+              )}
             </dd>
           </div>
         ))}
@@ -99,7 +104,7 @@ export function ProductStockSection(props: {
                 );
                 return (
                   <tr
-                    key={b.id}
+                    key={`${b.branchId}-${b.id}`}
                     data-batch={b.id}
                     className="border-b border-line/70 odd:bg-slate-50/60"
                   >

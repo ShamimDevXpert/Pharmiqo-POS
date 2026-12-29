@@ -159,7 +159,8 @@ const refuse = (code: string, message: string) => new DomainError(409, code, mes
 
 /**
  * A location is never deleted, because its sales and stock history point at it. Turned off, nobody
- * can work there; so it must hold no stock and no open register, and one must stay on.
+ * can work there; so it must hold no stock, no open register and
+ * no unfinished transfer or adjustment, and one must stay on.
  */
 export async function setBranchActive(
   ctx: StaffContext,
@@ -194,7 +195,23 @@ export async function setBranchActive(
       if ((stock?.n ?? 0) > 0) {
         throw refuse(
           "STOCK_LEFT",
-          "This location still has stock. Sell it or return it to the supplier first.",
+          "This location still has stock. Sell it, transfer it or return it to the supplier first.",
+        );
+      }
+      const [waiting] = await tx.execute<{ transfers: number; adjustments: number }>(sql`
+        select (select count(*)::int from stock_transfer
+                  where (from_branch_id = ${id} or to_branch_id = ${id}) and status in ('pending', 'in_transit')) transfers,
+               (select count(*)::int from stock_adjustment where branch_id = ${id} and status = 'pending') adjustments`);
+      if (waiting!.transfers > 0) {
+        throw refuse(
+          "TRANSFER_OPEN",
+          "A stock transfer from or to this location is not finished. Receive or cancel it first.",
+        );
+      }
+      if (waiting!.adjustments > 0) {
+        throw refuse(
+          "ADJUSTMENT_OPEN",
+          "A stock adjustment of this location waits for approval. Decide on it first.",
         );
       }
     }

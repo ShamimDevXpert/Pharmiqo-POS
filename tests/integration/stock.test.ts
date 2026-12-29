@@ -405,8 +405,8 @@ describe("opening stock and the stock ledger (M04.01)", () => {
     expect(full.costVisible).toBe(true);
     expect(full.total).toBe(100 + 40 + 7 + 3 + 5 + 6);
     expect(full.branches).toEqual([
-      { id: branches.A1, name: "Main", quantity: 151 },
-      { id: branches.A2, name: "Second", quantity: 10 },
+      { id: branches.A1, name: "Main", quantity: 151, onTheWay: 0 },
+      { id: branches.A2, name: "Second", quantity: 10, onTheWay: 0 },
     ]);
     expect(full.batches.map((b) => [b.lotNumber, b.expiry, b.quantity, b.unitCost])).toEqual([
       ["OLD", "expired", 5, 80],
@@ -424,7 +424,7 @@ describe("opening stock and the stock ledger (M04.01)", () => {
     expect(viewer.batches.every((b) => b.unitCost === null && !b.reversible)).toBe(true);
     // A user of one branch sees only that branch.
     const clerk = await stockOf("clerk_a1", napa.id);
-    expect(clerk.branches).toEqual([{ id: branches.A1, name: "Main", quantity: 151 }]);
+    expect(clerk.branches).toEqual([{ id: branches.A1, name: "Main", quantity: 151, onTheWay: 0 }]);
     expect(clerk.total).toBe(151);
     expect(clerk.batches.every((b) => b.branchId === branches.A1 && b.unitCost === null)).toBe(
       true,

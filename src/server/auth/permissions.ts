@@ -29,6 +29,27 @@ export const PERMISSIONS = {
     group: "Stock",
     label: "Put returned medicines back in stock or write them off",
   },
+  "transfers.view": {
+    group: "Stock transfers",
+    label: "View stock transfers from and to your business locations",
+  },
+  "transfers.create": {
+    group: "Stock transfers",
+    label: "Add, edit, send and cancel stock transfers",
+  },
+  "transfers.receive": {
+    group: "Stock transfers",
+    label: "Receive stock transfers at your business locations",
+  },
+  "adjustments.view": { group: "Stock adjustment", label: "View stock adjustments" },
+  "adjustments.create": {
+    group: "Stock adjustment",
+    label: "Add stock adjustments; without the next permission they wait for approval",
+  },
+  "adjustments.approve": {
+    group: "Stock adjustment",
+    label: "Approve or reject stock adjustments; your own apply at once",
+  },
   "purchases.view": { group: "Purchases", label: "View purchases and purchase costs" },
   "purchases.manage": { group: "Purchases", label: "Add, edit, receive and delete purchases" },
   "purchases.pay": {
@@ -110,6 +131,12 @@ export const SYSTEM_ROLES = {
       "stock.view",
       "stock.opening",
       "stock.release",
+      "transfers.view",
+      "transfers.create",
+      "transfers.receive",
+      "adjustments.view",
+      "adjustments.create",
+      "adjustments.approve",
       "purchases.view",
       "purchases.manage",
       "purchases.pay",
