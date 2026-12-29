@@ -85,6 +85,8 @@ function Details({ r, canClose }: { r: Register; canClose: boolean }) {
     ["cashSales", "registers.cashSales", formatTaka(r.cashSales)],
     ["cashReceipts", "registers.cashReceipts", formatTaka(r.cashReceipts)],
     ["cashRefunds", "registers.cashRefunds", `- ${formatTaka(r.cashRefunds)}`],
+    ["cashAdvances", "registers.cashAdvances", `- ${formatTaka(r.cashAdvances)}`],
+    ["cashSuppliers", "registers.cashSuppliers", `- ${formatTaka(r.cashSuppliers)}`],
     [
       "expected",
       r.status === "open" ? "registers.expected" : "registers.expectedAtClose",
@@ -272,6 +274,13 @@ export async function RegistersListPage(props: { searchParams: Raw }) {
   const now = new Date();
   const selectCls = "h-10 w-full rounded-md border border-line bg-white px-3 text-sm";
   const labelCls = "mb-1 block text-sm font-semibold";
+  const toolCls =
+    "h-9 rounded-md border border-line bg-white px-3 text-sm leading-9 hover:bg-slate-50";
+  const exportHref = (format: string) => {
+    const p = new URLSearchParams({ format, sort: q.sort, dir: q.dir, status: q.status });
+    for (const k of ["branch", "user", "from", "to"] as const) if (q[k]) p.set(k, q[k]);
+    return `/api/v1/registers/export?${p.toString()}`;
+  };
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2">
@@ -373,6 +382,11 @@ export async function RegistersListPage(props: { searchParams: Raw }) {
       <section className={card}>
         <div className="flex flex-wrap items-center gap-3 print:hidden">
           <PageSizeSelect value={q.pageSize} />
+          {(["csv", "xlsx"] as const).map((format) => (
+            <a key={format} href={exportHref(format)} className={toolCls}>
+              {t(format === "csv" ? "common.exportCsv" : "common.exportExcel")}
+            </a>
+          ))}
           <PrintButton />
         </div>
         <div id="registers-table" className="mt-4 overflow-x-auto">

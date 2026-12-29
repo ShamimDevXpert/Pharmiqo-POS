@@ -1,6 +1,8 @@
 import "server-only";
 import { aliasedTable, and, asc, count, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { BUSINESS_TZ } from "@/lib/dates";
+import { formatTaka } from "@/lib/money";
+import type { PaymentMethod } from "@/lib/payments";
 import { cashDifference, SHORTAGE_REASON_REQUIRED, type RegisterStatus } from "@/lib/registers";
 import type {
   CloseRegisterInput,
@@ -11,6 +13,7 @@ import { AuthError, type StaffContext } from "@/server/auth/context";
 import { getDb } from "@/server/db/client";
 import { auditEvent, branch, cashRegister, user } from "@/server/db/schema";
 import { DomainError } from "@/server/domain/errors";
+import type { Tx } from "@/server/domain/records";
 
 /** D57: open, view and close one's own register. */
 export const canUseRegister = (ctx: StaffContext) => ctx.permissions.has("pos.sell");
@@ -38,14 +41,22 @@ const cashSalesExpr = sql`coalesce((select sum(p.amount) from sale_payment p whe
 const cashReceiptsExpr = sql`coalesce((select sum(c.amount) from customer_payment c where c.register_id = "cash_register"."id" and c.method = 'cash'), 0)`;
 /** D96: cash paid back for sale returns out of this register. */
 const cashRefundsExpr = sql`coalesce((select sum(r.refund_amount) from sale_return r where r.register_id = "cash_register"."id" and r.refund_method = 'cash'), 0)`;
+/** D112: cash paid to suppliers out of this register; a reversed payment came back into it. */
+const cashSuppliersExpr = sql`coalesce((select sum(p.amount) from supplier_payment p where p.register_id = "cash_register"."id" and p.method = 'cash'), 0)`;
+/** D111: cash advance balance paid back to customers out of this register. */
+const cashAdvancesExpr = sql`coalesce((select sum(a.amount) from advance_refund a where a.register_id = "cash_register"."id" and a.method = 'cash'), 0)`;
 /** Cash taken for sales in the shift, net of change (D63). */
 export const cashSalesSql = sql<number>`(${cashSalesExpr})::bigint`.mapWith(Number);
 /** Cash received from customers in the shift: dues collected and advances (D85, D88). */
 export const cashReceiptsSql = sql<number>`(${cashReceiptsExpr})::bigint`.mapWith(Number);
 /** Cash paid back for sale returns in the shift (D96). */
 export const cashRefundsSql = sql<number>`(${cashRefundsExpr})::bigint`.mapWith(Number);
+/** Cash paid to suppliers in the shift, less what was reversed (D112). */
+export const cashSuppliersSql = sql<number>`(${cashSuppliersExpr})::bigint`.mapWith(Number);
+/** Cash advance balance paid back to customers in the shift (D111). */
+export const cashAdvancesSql = sql<number>`(${cashAdvancesExpr})::bigint`.mapWith(Number);
 export const expectedCashSql =
-  sql<number>`("cash_register"."opening_cash" + ${cashSalesExpr} + ${cashReceiptsExpr} - ${cashRefundsExpr})::bigint`.mapWith(
+  sql<number>`("cash_register"."opening_cash" + ${cashSalesExpr} + ${cashReceiptsExpr} - ${cashRefundsExpr} - ${cashSuppliersExpr} - ${cashAdvancesExpr})::bigint`.mapWith(
     Number,
   );
 
@@ -65,6 +76,10 @@ export type Register = {
   cashReceipts: number;
   /** D96: cash paid back for sale returns. */
   cashRefunds: number;
+  /** D112: cash paid to suppliers. */
+  cashSuppliers: number;
+  /** D111: cash advance balance paid back to customers. */
+  cashAdvances: number;
   /** Open: what the drawer should hold now. Closed: what it should have held at closing. */
   expectedCash: number;
   closedByName: string | null;
@@ -93,6 +108,8 @@ const columns = {
   cashSales: cashSalesSql,
   cashReceipts: cashReceiptsSql,
   cashRefunds: cashRefundsSql,
+  cashSuppliers: cashSuppliersSql,
+  cashAdvances: cashAdvancesSql,
   liveExpected: expectedCashSql,
   storedExpected: cashRegister.expectedCash,
   closedByName: closer.name,
@@ -169,6 +186,58 @@ export async function getRegister(ctx: StaffContext, id: string): Promise<Regist
   const [r] = await rows(getDb()).where(and(eq(cashRegister.id, id), visible(ctx)));
   if (!r) throw notFound();
   return shape(ctx, r);
+}
+
+/**
+ * The caller's open register, held against closing until the transaction ends (D64). With `payOut`
+ * it is held for this transaction alone and must have the cash: money cannot leave an empty drawer.
+ */
+export async function holdOwnRegister(
+  tx: Tx,
+  ctx: StaffContext,
+  opts: { before: string; payOut?: { method: PaymentMethod; amount: number } },
+): Promise<{ id: string; branchId: string }> {
+  const [register] = await tx
+    .select({ id: cashRegister.id, branchId: cashRegister.branchId })
+    .from(cashRegister)
+    .where(
+      and(
+        eq(cashRegister.organizationId, ctx.organization.id),
+        eq(cashRegister.openedBy, ctx.user.id),
+        eq(cashRegister.status, "open"),
+      ),
+    )
+    .for(opts.payOut ? "update" : "share");
+  if (!register) {
+    throw new DomainError(
+      409,
+      "REGISTER_REQUIRED",
+      `Open your cash register before ${opts.before}.`,
+    );
+  }
+  if (!ctx.branches.some((b) => b.id === register.branchId)) {
+    throw new AuthError(
+      403,
+      "BRANCH_ACCESS",
+      "You no longer work at the business location of your open register. Ask a manager to close it.",
+    );
+  }
+  if (opts.payOut?.method === "cash") {
+    const [r] = await tx
+      .select({ cash: expectedCashSql })
+      .from(cashRegister)
+      .where(eq(cashRegister.id, register.id));
+    const cash = Math.max(r!.cash, 0);
+    if (opts.payOut.amount > cash) {
+      throw new DomainError(
+        409,
+        "REGISTER_SHORT",
+        `Your cash register holds only ${formatTaka(cash)} in cash.`,
+        [{ path: "amount", message: `Only ${formatTaka(cash)} cash is in your register` }],
+      );
+    }
+  }
+  return register;
 }
 
 /** D55: start a shift with the cash in the drawer. One open register per user. */
@@ -303,6 +372,7 @@ export type RegisterList = {
 export async function listRegisters(
   ctx: StaffContext,
   q: RegisterListQuery,
+  opts: { all?: boolean } = {},
 ): Promise<RegisterList> {
   if (!canSeeRegisters(ctx)) throw forbidden();
   const where: SQL[] = [visible(ctx)];
@@ -331,8 +401,8 @@ export async function listRegisters(
     rows(db)
       .where(and(...where))
       .orderBy(order, desc(cashRegister.openedAt), asc(cashRegister.id))
-      .limit(q.pageSize)
-      .offset((q.page - 1) * q.pageSize),
+      .limit(opts.all ? 20000 : q.pageSize)
+      .offset(opts.all ? 0 : (q.page - 1) * q.pageSize),
     db
       .select({ n: count() })
       .from(cashRegister)

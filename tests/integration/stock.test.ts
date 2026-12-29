@@ -237,7 +237,7 @@ describe("opening stock and the stock ledger (M04.01)", () => {
         .filter((r) => r.role === name && r.permission.startsWith("stock."))
         .map((r) => r.permission)
         .sort();
-    expect(of("Manager")).toEqual(["stock.opening", "stock.view"]);
+    expect(of("Manager")).toEqual(["stock.opening", "stock.release", "stock.view"]);
     expect(of("Cashier")).toEqual([]);
   });
 

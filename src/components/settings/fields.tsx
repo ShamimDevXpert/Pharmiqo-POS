@@ -56,6 +56,7 @@ export function useFields(fields: FieldSpec[], initial: FieldValues) {
     url: string,
     method: "POST" | "PATCH",
     extra: Record<string, unknown> = {},
+    headers: Record<string, string> = {},
   ): Promise<Record<string, unknown> | null> {
     setBusy(true);
     setErrors({});
@@ -70,7 +71,7 @@ export function useFields(fields: FieldSpec[], initial: FieldValues) {
       }
       const res = await fetch(url, {
         method,
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify(body),
       });
       if (res.ok) return (await res.json()) as Record<string, unknown>;

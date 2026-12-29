@@ -579,9 +579,13 @@ export async function RegisterPaymentsPanel(props: { register: { id: string } })
     ["creditSales", "registers.pay.creditSales", p.creditSales],
     ["received", "registers.pay.received", p.received],
     ["refunded", "registers.pay.refunded", p.refunded],
+    ["advancesPaid", "registers.pay.advances", p.advancesPaid],
+    ["suppliersPaid", "registers.pay.suppliers", p.suppliersPaid],
   ];
   const receipts = new Map(p.receipts.map((r) => [r.method as string, r.amount]));
   const refunds = new Map(p.refunds.map((r) => [r.method as string, r.amount]));
+  const advances = new Map(p.advances.map((r) => [r.method as string, r.amount]));
+  const suppliers = new Map(p.suppliers.map((r) => [r.method as string, r.amount]));
   return (
     <section className={card} aria-labelledby="register-payments">
       <h2 id="register-payments" className="text-lg font-semibold text-navy">
@@ -590,43 +594,62 @@ export async function RegisterPaymentsPanel(props: { register: { id: string } })
       <p className="mt-0.5 text-sm text-muted">
         {t("registers.pay.hint", { count: String(p.sales) })}
       </p>
-      <div className="mt-3 grid gap-4 lg:grid-cols-2">
-        <table id="register-methods" className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-line bg-slate-50 text-navy">
-              <th scope="col" className={th}>
-                {t("registers.pay.method")}
-              </th>
-              <th scope="col" className={`${th} text-right`}>
-                {t("registers.pay.sell")}
-              </th>
-              <th scope="col" className={`${th} text-right`}>
-                {t("registers.pay.collected")}
-              </th>
-              <th scope="col" className={`${th} text-right`}>
-                {t("registers.pay.refunds")}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {p.methods.map((m) => (
-              <tr key={m.method} className="border-b border-line/70">
-                <th scope="row" className={`${td} text-left font-normal`}>
-                  {t(`payments.method.${m.method}`)}
+      <div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div
+          role="group"
+          tabIndex={0}
+          aria-labelledby="register-payments"
+          className="min-w-0 overflow-x-auto lg:col-span-2"
+        >
+          <table id="register-methods" className="w-full min-w-[640px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-line bg-slate-50 text-navy">
+                <th scope="col" className={th}>
+                  {t("registers.pay.method")}
                 </th>
-                <td data-method={m.method} className={`${td} text-right tabular-nums`}>
-                  {formatTaka(m.amount)}
-                </td>
-                <td data-received={m.method} className={`${td} text-right tabular-nums`}>
-                  {receipts.has(m.method) ? formatTaka(receipts.get(m.method)!) : "—"}
-                </td>
-                <td data-refunded={m.method} className={`${td} text-right tabular-nums`}>
-                  {refunds.get(m.method) ? formatTaka(refunds.get(m.method)!) : "—"}
-                </td>
+                <th scope="col" className={`${th} text-right`}>
+                  {t("registers.pay.sell")}
+                </th>
+                <th scope="col" className={`${th} text-right`}>
+                  {t("registers.pay.collected")}
+                </th>
+                <th scope="col" className={`${th} text-right`}>
+                  {t("registers.pay.refunds")}
+                </th>
+                <th scope="col" className={`${th} text-right`}>
+                  {t("registers.pay.advances")}
+                </th>
+                <th scope="col" className={`${th} text-right`}>
+                  {t("registers.pay.suppliers")}
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {p.methods.map((m) => (
+                <tr key={m.method} className="border-b border-line/70">
+                  <th scope="row" className={`${td} text-left font-normal`}>
+                    {t(`payments.method.${m.method}`)}
+                  </th>
+                  <td data-method={m.method} className={`${td} text-right tabular-nums`}>
+                    {formatTaka(m.amount)}
+                  </td>
+                  <td data-received={m.method} className={`${td} text-right tabular-nums`}>
+                    {receipts.has(m.method) ? formatTaka(receipts.get(m.method)!) : "—"}
+                  </td>
+                  <td data-refunded={m.method} className={`${td} text-right tabular-nums`}>
+                    {refunds.get(m.method) ? formatTaka(refunds.get(m.method)!) : "—"}
+                  </td>
+                  <td data-advances={m.method} className={`${td} text-right tabular-nums`}>
+                    {advances.get(m.method) ? formatTaka(advances.get(m.method)!) : "—"}
+                  </td>
+                  <td data-suppliers={m.method} className={`${td} text-right tabular-nums`}>
+                    {suppliers.get(m.method) ? formatTaka(suppliers.get(m.method)!) : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <table id="register-totals" className="h-fit w-full border-collapse text-sm">
           <tbody>
             {totals.map(([key, label, value]) => (

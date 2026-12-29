@@ -41,6 +41,8 @@ export const SupplierPaymentInput = z.object({
   /** Cheque number, transaction id and the like. */
   reference: optionalText(60),
   note: optionalText(300),
+  /** D112: the money is taken from the caller's open cash register. */
+  fromRegister: z.boolean().optional().default(false),
 });
 export type SupplierPaymentInput = z.infer<typeof SupplierPaymentInput>;
 

@@ -30,6 +30,14 @@ export type ShellNavIcon =
   | "pos"
   | "cashRegister"
   | "registers"
+  | "returns"
+  | "saleReturn"
+  | "heldStock"
+  | "accounts"
+  | "accountsOverview"
+  | "customerDues"
+  | "supplierDues"
+  | "openingBalances"
   | "settings";
 
 export type ShellNavLink = { href: string; labelKey: MessageKey; icon: ShellNavIcon };

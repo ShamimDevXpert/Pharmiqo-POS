@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { businessDate } from "@/lib/dates";
 import { allocateOldestFirst } from "@/lib/customer-payments";
 import { formatTaka } from "@/lib/money";
@@ -10,16 +10,18 @@ import { AuthError, type StaffContext } from "@/server/auth/context";
 import { getDb } from "@/server/db/client";
 import {
   auditEvent,
-  cashRegister,
   contact,
   customerPayment,
-  documentSequence,
+  customerPaymentOpening,
+  openingBalance,
   sale,
   salePayment,
 } from "@/server/db/schema";
 import { contactAdvanceSql, contactDueSql } from "@/server/domain/advance";
 import { DomainError } from "@/server/domain/errors";
 import { saleVisible } from "@/server/domain/sales-list";
+import { nextNumber } from "@/server/domain/records";
+import { holdOwnRegister } from "@/server/domain/registers";
 import { idempotent, type Tx } from "@/server/domain/stock";
 
 /** D89: money is received at one's own open register, like a sale. */
@@ -33,17 +35,25 @@ const invalid = (path: string, message: string) =>
 /** Sale total less all its payments; the outer id is written with its table. */
 const saleDueSql = sql<number>`(${sale.total} - coalesce((select sum(p.amount) from sale_payment p where p.sale_id = "sale"."id"), 0))::bigint`;
 
-async function nextRef(tx: Tx, org: string, today: string): Promise<string> {
-  const year = Number(today.slice(0, 4));
-  const [r] = await tx
-    .insert(documentSequence)
-    .values({ organizationId: org, kind: "customer_payment", year, lastNumber: 1 })
-    .onConflictDoUpdate({
-      target: [documentSequence.organizationId, documentSequence.kind, documentSequence.year],
-      set: { lastNumber: sql`${documentSequence.lastNumber} + 1` },
+/** Unpaid opening balances of a customer, oldest first. The caller holds the customer row locked. */
+async function openCustomerOpenings(tx: Tx, customerId: string) {
+  const open = sql<number>`(${openingBalance.amount} + coalesce((select sum(r.amount) from opening_balance r where r.reverses_id = "opening_balance"."id"), 0) - coalesce((select sum(p.amount) from customer_payment_opening p where p.opening_balance_id = "opening_balance"."id"), 0))::bigint`;
+  return tx
+    .select({
+      id: openingBalance.id,
+      refNo: openingBalance.refNo,
+      open: open.mapWith(Number),
     })
-    .returning({ n: documentSequence.lastNumber });
-  return customerPaymentReference(year, r!.n);
+    .from(openingBalance)
+    .where(
+      and(
+        eq(openingBalance.contactId, customerId),
+        eq(openingBalance.side, "customer_due"),
+        isNull(openingBalance.reversesId),
+        sql`${open} > 0`,
+      ),
+    )
+    .orderBy(asc(openingBalance.balanceDate), asc(openingBalance.createdAt));
 }
 
 export type CustomerPaymentResult = {
@@ -53,7 +63,9 @@ export type CustomerPaymentResult = {
   method: PaymentMethod;
   /** The sales it paid, oldest first (D86). */
   paid: { saleId: string; invoiceNo: string; amount: number }[];
-  /** What it did not pay on sales: added to the advance balance. */
+  /** The opening balances it paid (D110); they come before the sales. */
+  paidOpening: { id: string; refNo: string; amount: number }[];
+  /** What it did not pay on dues: added to the advance balance. */
   toAdvance: number;
   /** The customer's figures after it. */
   due: number;
@@ -76,30 +88,7 @@ export async function receiveCustomerPayment(
   return getDb().transaction((tx) =>
     idempotent(tx, ctx, "customer_payment", key, input, async () => {
       // The register is held against closing until this payment is committed (D64).
-      const [register] = await tx
-        .select({ id: cashRegister.id, branchId: cashRegister.branchId })
-        .from(cashRegister)
-        .where(
-          and(
-            eq(cashRegister.organizationId, org),
-            eq(cashRegister.openedBy, ctx.user.id),
-            eq(cashRegister.status, "open"),
-          ),
-        )
-        .for("share");
-      if (!register) {
-        throw new DomainError(
-          409,
-          "REGISTER_REQUIRED",
-          "Open your cash register before receiving a payment.",
-        );
-      }
-      if (!ctx.branches.some((b) => b.id === register.branchId)) {
-        throw forbidden(
-          "BRANCH_ACCESS",
-          "You no longer work at the business location of your open register. Ask a manager to close it.",
-        );
-      }
+      const register = await holdOwnRegister(tx, ctx, { before: "receiving a payment" });
 
       const [customer] = await tx
         .select({ id: contact.id, type: contact.type, isDefault: contact.isDefault })
@@ -118,6 +107,7 @@ export async function receiveCustomerPayment(
 
       // What to pay: one sale, or every due sale oldest first.
       let open: { id: string; invoiceNo: string; open: number }[];
+      let openings: { id: string; refNo: string; open: number }[] = [];
       if (input.saleId) {
         const [one] = await tx
           .select({
@@ -140,6 +130,7 @@ export async function receiveCustomerPayment(
         }
         open = [one];
       } else {
+        openings = await openCustomerOpenings(tx, customer.id);
         open = await tx
           .select({ id: sale.id, invoiceNo: sale.invoiceNo, open: saleDueSql.mapWith(Number) })
           .from(sale)
@@ -152,10 +143,15 @@ export async function receiveCustomerPayment(
           )
           .orderBy(asc(sale.businessDate), asc(sale.soldAt), asc(sale.invoiceNo));
       }
-      const { parts, rest } = allocateOldestFirst(open, input.amount);
+      // D110: what was owed before Pharmiqo comes first, then the sales.
+      const first = allocateOldestFirst(openings, input.amount);
+      const { parts, rest } = allocateOldestFirst(open, first.rest);
 
       const today = businessDate(new Date());
-      const refNo = await nextRef(tx, org, today);
+      const refNo = customerPaymentReference(
+        Number(today.slice(0, 4)),
+        await nextNumber(tx, org, "customer_payment", Number(today.slice(0, 4))),
+      );
       const [receipt] = await tx
         .insert(customerPayment)
         .values({
@@ -172,6 +168,16 @@ export async function receiveCustomerPayment(
           createdBy: ctx.user.id,
         })
         .returning({ id: customerPayment.id });
+      if (first.parts.length) {
+        await tx.insert(customerPaymentOpening).values(
+          first.parts.map((p) => ({
+            organizationId: org,
+            customerPaymentId: receipt!.id,
+            openingBalanceId: p.id,
+            amount: p.amount,
+          })),
+        );
+      }
       if (parts.length) {
         await tx.insert(salePayment).values(
           parts.map((p) => ({
@@ -187,6 +193,8 @@ export async function receiveCustomerPayment(
           })),
         );
       }
+      const openingRefs = new Map(openings.map((o) => [o.id, o.refNo]));
+      const paidOpening = first.parts.map((p) => ({ ...p, refNo: openingRefs.get(p.id)! }));
       const invoices = new Map(open.map((o) => [o.id, o.invoiceNo]));
       const paid = parts.map((p) => ({
         saleId: p.id,
@@ -207,6 +215,7 @@ export async function receiveCustomerPayment(
           method: input.method,
           registerId: register.id,
           paid: paid.map((p) => ({ invoiceNo: p.invoiceNo, amount: p.amount })),
+          paidOpening: paidOpening.map((p) => ({ refNo: p.refNo, amount: p.amount })),
           toAdvance: rest,
         },
       });
@@ -220,6 +229,7 @@ export async function receiveCustomerPayment(
         amount: input.amount,
         method: input.method,
         paid,
+        paidOpening,
         toAdvance: rest,
         due: after!.due,
         advance: after!.advance,

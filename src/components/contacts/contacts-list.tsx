@@ -24,6 +24,7 @@ import { ContactListQuery, type ContactSide } from "@/lib/validation/contacts";
 import { CustomerPaymentDialog } from "@/components/sales/customer-payment-dialog";
 import { requireStaff } from "@/server/auth/page-guard";
 import { canReceivePayments } from "@/server/domain/customer-payments";
+import { canViewAccounts } from "@/server/domain/opening-balances";
 import { customerGroupOptions, listContacts } from "@/server/domain/contacts";
 import { canPaySuppliers, supplierDues } from "@/server/domain/supplier-payments";
 
@@ -97,6 +98,7 @@ export async function ContactsList(props: {
   const mayPay = showDue && canPaySuppliers(ctx);
   // D89: customer payments are received at one's own open register.
   const mayReceive = side === "customer" && canReceivePayments(ctx);
+  const mayLedger = canViewAccounts(ctx);
   const today = formatDisplayDate(businessDate(new Date()));
   const COLUMNS =
     side === "supplier" ? (showDue ? [...SUPPLIER_COLS, DUE_COL] : SUPPLIER_COLS) : CUSTOMER_COLS;
@@ -357,6 +359,15 @@ export async function ContactsList(props: {
                         >
                           {t("common.view")}
                         </Link>
+                        {mayLedger && !c.isDefault && (
+                          <Link
+                            href={`${base}/${c.id}/ledger`}
+                            aria-label={`${t("ledger.open")}: ${c.displayName}`}
+                            className="h-8 rounded-md bg-navy px-2.5 text-xs leading-8 font-semibold text-white hover:opacity-90"
+                          >
+                            {t("ledger.open")}
+                          </Link>
+                        )}
                         {manage && (
                           <Link
                             href={`${base}/${c.id}/edit`}
@@ -372,6 +383,7 @@ export async function ContactsList(props: {
                             endpoint={`/api/v1/contacts/${c.id}/supplier-payments`}
                             name={c.displayName}
                             kind="supplier"
+                            drawer={ctx.permissions.has("pos.sell")}
                             due={dues.get(c.id) ?? 0}
                             today={today}
                           />

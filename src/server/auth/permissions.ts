@@ -25,6 +25,10 @@ export const PERMISSIONS = {
   },
   "stock.view": { group: "Stock", label: "View stock quantities, lots and expiry dates" },
   "stock.opening": { group: "Stock", label: "Add and reverse opening stock" },
+  "stock.release": {
+    group: "Stock",
+    label: "Put returned medicines back in stock or write them off",
+  },
   "purchases.view": { group: "Purchases", label: "View purchases and purchase costs" },
   "purchases.manage": { group: "Purchases", label: "Add, edit, receive and delete purchases" },
   "purchases.pay": {
@@ -53,6 +57,14 @@ export const PERMISSIONS = {
   "registers.manage": {
     group: "Sell",
     label: "View every cash register and close another user's register",
+  },
+  "accounts.view": {
+    group: "Accounts",
+    label: "View dues, advances and the ledgers of customers and suppliers",
+  },
+  "accounts.manage": {
+    group: "Accounts",
+    label: "Add and reverse opening balances; pay advance back to a customer",
   },
   "settings.manage": {
     group: "Settings",
@@ -97,6 +109,7 @@ export const SYSTEM_ROLES = {
       "catalog.manage",
       "stock.view",
       "stock.opening",
+      "stock.release",
       "purchases.view",
       "purchases.manage",
       "purchases.pay",
@@ -108,6 +121,8 @@ export const SYSTEM_ROLES = {
       "sales.lot",
       "sales.return",
       "registers.manage",
+      "accounts.view",
+      "accounts.manage",
     ] satisfies Permission[],
   },
   Cashier: {

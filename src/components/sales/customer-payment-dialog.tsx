@@ -18,6 +18,7 @@ type Result = {
   refNo: string;
   amount: number;
   paid: { saleId: string; invoiceNo: string; amount: number }[];
+  paidOpening: { id: string; refNo: string; amount: number }[];
   toAdvance: number;
   due: number;
   advance: number;
@@ -150,6 +151,12 @@ export function CustomerPaymentDialog(props: {
               {t("custPay.done", { ref: done.refNo, amount: formatTaka(done.amount) })}
             </h2>
             <ul className="mt-3 space-y-1 text-sm">
+              {done.paidOpening.map((p) => (
+                <li key={p.id} data-paid={p.refNo} className="flex justify-between gap-3">
+                  <span>{t("custPay.paidOpening", { ref: p.refNo })}</span>
+                  <span className="font-semibold tabular-nums">{formatTaka(p.amount)}</span>
+                </li>
+              ))}
               {done.paid.map((p) => (
                 <li key={p.saleId} data-paid={p.invoiceNo} className="flex justify-between gap-3">
                   <span>{t("custPay.paidSale", { invoice: p.invoiceNo })}</span>

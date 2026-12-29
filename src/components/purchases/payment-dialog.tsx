@@ -54,6 +54,8 @@ export function PaymentDialog(props: {
   /** Today, DD-MM-YYYY (business time zone). */
   today: string;
   compact?: boolean;
+  /** D112: offer to take the money from the user's own open cash register. */
+  drawer?: boolean;
 }) {
   const router = useRouter();
   const uid = useId();
@@ -66,6 +68,7 @@ export function PaymentDialog(props: {
     note: "",
   });
   const [v, setV] = useState(blank);
+  const [fromRegister, setFromRegister] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   // One key per opened dialog: a double click or a retry pays only once.
@@ -102,7 +105,7 @@ export function PaymentDialog(props: {
             ? { ...v, paidOn, kind: "refund" }
             : props.kind === "adjustment"
               ? { ...v, paidOn, kind: "adjustment", method: undefined }
-              : { ...v, paidOn },
+              : { ...v, paidOn, fromRegister },
         ),
       });
       if (res.ok) {
@@ -143,6 +146,7 @@ export function PaymentDialog(props: {
         type="button"
         onClick={() => {
           setV(blank());
+          setFromRegister(false);
           setErrors({});
           setKey(newKey());
           dialog.current?.showModal();
@@ -263,6 +267,20 @@ export function PaymentDialog(props: {
               />
               {errorOf("note")}
             </div>
+            {props.drawer && (
+              <label className="flex items-start gap-2.5 text-sm sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={fromRegister}
+                  onChange={(e) => setFromRegister(e.target.checked)}
+                  className="mt-0.5 size-4 shrink-0 accent-blue-700"
+                />
+                <span>
+                  <span className="font-medium">{t("payments.fromRegister")}</span>
+                  <span className="block text-xs text-muted">{t("payments.fromRegisterHint")}</span>
+                </span>
+              </label>
+            )}
           </div>
           <div className="mt-5 flex justify-end gap-2">
             <button

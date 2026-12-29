@@ -87,3 +87,7 @@ Deferred constraint triggers check at commit that a sale's subtotal equals the s
 one), every line is fully allocated to batches of its own product, and the payments are not above the
 total. `sale_line` keeps the product name, unit name, pack size and list price as they were at posting;
 `sale_allocation` keeps the batch cost. `sale.agent_id` with `agent_commission_bp` (D69, migration 0015) names a commission agent of the same organization and the percentage of that moment; both are set or both are null (CHECK), and the foreign key refuses deleting such an agent. Stock leaves through `stock_movement` type `sale`.
+`opening_balance` (D110), `customer_payment_opening`, `advance_refund` and `advance_refund_source` (D111, migration 0021) are append-only by trigger. A reversal is the exact opposite of its opening balance; at commit an opening
+balance may not be overpaid, a customer payment may not be spent beyond its amount (sales, opening balances and
+advance refunds together), and an advance refund must equal its sources. `supplier_payment` points to a purchase or
+to an opening balance, never both, and to the cash register the money came from, if any (D112).
