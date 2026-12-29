@@ -21,7 +21,7 @@ export function SignOutButton({ className, role }: { className?: string; role?: 
         router.refresh();
       }}
     >
-      {busy ? "Signing out…" : t("shell.signOut")}
+      {busy ? t("shell.signingOut") : t("shell.signOut")}
     </button>
   );
 }

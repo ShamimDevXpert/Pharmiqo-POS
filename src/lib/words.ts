@@ -2,7 +2,9 @@
  * D74: an amount in words for receipts, in English with the South Asian grouping used in
  * Bangladesh (crore, lakh, thousand), e.g. 22_500 poisha → "Two Hundred Twenty-Five Taka Only".
  */
+import { currentLocale } from "@/lib/i18n/locale";
 import type { Poisha } from "@/lib/money";
+import { takaInWordsBn } from "@/lib/words-bn";
 
 const ONES = [
   "Zero",
@@ -73,3 +75,7 @@ export function takaInWords(amount: Poisha): string {
   if (!taka) return `${numberInWords(poisha)} Poisha Only`;
   return `${numberInWords(taka)} Taka and ${numberInWords(poisha)} Poisha Only`;
 }
+
+/** The amount in words in the language of the page. */
+export const amountInWords = (amount: Poisha): string =>
+  currentLocale() === "bn" ? takaInWordsBn(amount) : takaInWords(amount);

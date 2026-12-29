@@ -99,6 +99,8 @@ async function load(
       branchId: sale.branchId,
       total: sale.total,
       discountAmount: sale.discountAmount,
+      taxAmount: sale.taxAmount,
+      roundOff: sale.roundOff,
       customerName: sql<string>`(select case when c.kind = 'business' and coalesce(c.business_name, '') <> '' then c.business_name else concat_ws(' ', c.prefix, c.first_name, c.middle_name, c.last_name) end from contact c where c.id = "sale"."customer_id")`,
     })
     .from(sale)
@@ -156,6 +158,7 @@ async function load(
   const nets = lineNets(
     lines.map((l) => l.lineTotal),
     s.discountAmount,
+    s.taxAmount + s.roundOff,
   );
   const back = (lineId: string, batchId?: string) =>
     returnedRows

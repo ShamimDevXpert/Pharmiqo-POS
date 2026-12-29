@@ -9,6 +9,7 @@ import {
   MAX_SALE_UNIT_PRICE,
 } from "@/lib/sales";
 import { PAYMENT_METHODS } from "@/lib/payments";
+import { shippingAmount, shippingNote, taxRateId } from "@/lib/validation/charges";
 import { paymentMethod } from "@/lib/validation/payments";
 import { filterDate, idOrAll } from "@/lib/validation/purchases";
 
@@ -154,6 +155,10 @@ export const SaleInput = z
       .min(1, "Add at least one product")
       .max(MAX_SALE_LINES, `At most ${MAX_SALE_LINES} lines on one sale`),
     discount: Discount,
+    /** D100: left out, the business's default tax; null, no tax. */
+    taxRateId: taxRateId.nullable().optional(),
+    shippingAmount,
+    shippingNote,
     /** D69: the commission agent of this sale. */
     agentId: z
       .uuid("Choose a commission agent")
@@ -220,6 +225,9 @@ export const SaleDraftInput = z.object({
     .min(1, "Add at least one product")
     .max(MAX_SALE_LINES, `At most ${MAX_SALE_LINES} lines on one sale`),
   discount: Discount,
+  taxRateId: taxRateId.nullable().optional(),
+  shippingAmount,
+  shippingNote,
   agentId: z
     .uuid("Choose a commission agent")
     .nullish()

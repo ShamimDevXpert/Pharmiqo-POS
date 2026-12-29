@@ -47,6 +47,7 @@ import {
   user,
 } from "@/server/db/schema";
 import { DomainError } from "@/server/domain/errors";
+import { storedCharges } from "@/server/domain/purchases";
 import { idempotent, postStock, type Tx } from "@/server/domain/stock";
 import {
   lockPurchase,
@@ -133,7 +134,14 @@ type Reader = Pick<Tx, "select">;
 /** The lines of a received purchase with what can still go back. Reads through `db` or a tx. */
 async function returnableLines(
   db: Reader,
-  p: { id: string; branchId: string; discountAmount: number },
+  p: {
+    id: string;
+    branchId: string;
+    discountAmount: number;
+    taxRateBp: number;
+    shippingAmount: number;
+    roundOff: number;
+  },
 ): Promise<ReturnableLine[]> {
   const lines = await db
     .select({
@@ -169,7 +177,11 @@ async function returnableLines(
     .orderBy(asc(purchaseLine.lineNo));
   if (!lines.length) return [];
   // The stored discount, spread exactly as when the purchase was received.
-  const totals = purchaseTotals(lines, { type: "fixed", value: p.discountAmount });
+  const totals = purchaseTotals(
+    lines,
+    { type: "fixed", value: p.discountAmount },
+    storedCharges(p),
+  );
   return lines.map(({ name, strength, enteredQuantity, packQuantity, unitCost, ...l }, i) => {
     void enteredQuantity;
     void packQuantity;
@@ -180,7 +192,8 @@ async function returnableLines(
       batchId: l.batchId!,
       productName: productLabel({ name, strength }),
       returnable: Math.max(0, Math.min(l.quantity - l.returned, l.inStock)),
-      net: t.lineTotal - t.discountShare,
+      // With its share of the tax; the supplier does not give shipping back (D101).
+      net: t.goodsNet,
     };
   });
 }
@@ -200,6 +213,9 @@ export async function returnable(ctx: StaffContext, purchaseId: string): Promise
       supplierId: purchase.supplierId,
       supplierName,
       discountAmount: purchase.discountAmount,
+      taxRateBp: purchase.taxRateBp,
+      shippingAmount: purchase.shippingAmount,
+      roundOff: purchase.roundOff,
     })
     .from(purchase)
     .innerJoin(branch, eq(branch.id, purchase.branchId))

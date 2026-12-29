@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { mergeCustomFields, sameCustomFields, type CustomFields } from "@/lib/custom-fields";
 import {
   sidesOf,
   type ContactInput,
@@ -14,6 +15,7 @@ import { getDb } from "@/server/db/client";
 import { auditEvent, contact, customerGroup } from "@/server/db/schema";
 import { contactAdvanceSql, contactDueSql } from "@/server/domain/advance";
 import { DomainError } from "@/server/domain/errors";
+import { extraFields } from "@/server/domain/settings";
 
 export type Contact = {
   id: string;
@@ -39,6 +41,8 @@ export type Contact = {
   creditLimit: number | null;
   customerGroupId: string | null;
   customerGroupName: string | null;
+  /** Extra fields (D103). */
+  customFields: CustomFields;
   isActive: boolean;
   isDefault: boolean;
   createdAt: string;
@@ -116,6 +120,7 @@ function toContact(r: Row): Contact {
     creditLimit: r.creditLimit,
     customerGroupId: r.customerGroupId,
     customerGroupName: r.customerGroupName,
+    customFields: r.customFields,
     isActive: r.isActive,
     isDefault: r.isDefault,
     createdAt: r.createdAt.toISOString(),
@@ -310,6 +315,7 @@ async function nextCode(tx: Tx, orgId: string): Promise<string> {
 
 export async function createContact(ctx: StaffContext, input: ContactInput): Promise<Contact> {
   requireSides(ctx, sidesOf(input.type), MANAGE);
+  const extra = await extraFields(ctx.organization.id, "contact");
   try {
     const id = await getDb().transaction(async (tx) => {
       await assertGroup(tx, ctx, input.type === "supplier" ? null : input.customerGroupId);
@@ -321,6 +327,7 @@ export async function createContact(ctx: StaffContext, input: ContactInput): Pro
           code,
           createdBy: ctx.user.id,
           ...values(input),
+          customFields: mergeCustomFields({}, input.customFields, extra),
         })
         .returning({ id: contact.id, code: contact.code, type: contact.type });
       if (!r) throw new Error("Contact insert failed");
@@ -360,8 +367,14 @@ export async function updateContact(
   // Need manage on every side the contact had and every side it will have.
   requireSides(ctx, [...new Set([...sidesOf(current.type), ...sidesOf(input.type)])], MANAGE);
   assertEditable(current);
-  const next = { ...values(input), code: input.code ?? current.code };
-  const changed = FIELDS.filter((f) => current[f] !== next[f]);
+  const extra = await extraFields(ctx.organization.id, "contact");
+  const next = {
+    ...values(input),
+    code: input.code ?? current.code,
+    customFields: mergeCustomFields(current.customFields, input.customFields, extra),
+  };
+  const changed: string[] = FIELDS.filter((f) => current[f] !== next[f]);
+  if (!sameCustomFields(current.customFields, next.customFields)) changed.push("customFields");
   try {
     await getDb().transaction(async (tx) => {
       await assertGroup(tx, ctx, next.customerGroupId);

@@ -1,5 +1,6 @@
 import { allocate, type Poisha } from "@/lib/money";
 import { returnAmount } from "@/lib/purchase-returns";
+import { spread } from "@/lib/purchases";
 
 /** "SR2026/0007"; the number grows past four digits when a year needs it. */
 export function saleReturnReference(year: number, n: number): string {
@@ -8,12 +9,22 @@ export function saleReturnReference(year: number, n: number): string {
 
 /**
  * D95: what each line of a sale cost the customer: its line total less its share of the
- * invoice discount. The shares follow the line totals and add up to the discount exactly.
+ * invoice discount, plus its share of `extra`: the tax and the rounding of the sale (D101; shipping
+ * is not given back). The shares follow the line totals and add up exactly.
  */
-export function lineNets(lineTotals: Poisha[], invoiceDiscount: Poisha): Poisha[] {
-  if (invoiceDiscount === 0 || lineTotals.every((t) => t === 0)) return [...lineTotals];
-  const shares = allocate(invoiceDiscount, lineTotals);
-  return lineTotals.map((t, i) => t - shares[i]!);
+export function lineNets(
+  lineTotals: Poisha[],
+  invoiceDiscount: Poisha,
+  extra: Poisha = 0,
+): Poisha[] {
+  const shares =
+    invoiceDiscount === 0 || lineTotals.every((t) => t === 0)
+      ? lineTotals.map(() => 0)
+      : allocate(invoiceDiscount, lineTotals);
+  return spread(
+    extra,
+    lineTotals.map((t, i) => t - shares[i]!),
+  );
 }
 
 /**

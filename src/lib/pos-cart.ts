@@ -2,6 +2,7 @@
  * The POS cart (D66): pure functions, shared by the screen and its tests. Money and totals come
  * from `@/lib/sales`, the same arithmetic the server posts with.
  */
+import { MAX_SHIPPING } from "@/lib/charges";
 import { formatTaka, parseTaka, type Poisha } from "@/lib/money";
 import type { PaymentMethod } from "@/lib/payments";
 import { formatPercentBp, parsePercentBp } from "@/lib/percent";
@@ -74,6 +75,11 @@ export type Cart = {
   discountValue: string;
   customer: CartCustomer;
   agentId: string | null;
+  /** D100: null = no tax; absent = the business's default tax. */
+  taxRateId?: string | null;
+  /** Taka as typed. Absent in carts kept before. */
+  shipping?: string;
+  shippingNote?: string;
   /** D84: sell note (printed) and staff note (never printed). Absent in carts kept before. */
   note?: string;
   staffNote?: string;
@@ -181,8 +187,23 @@ export const CART_MESSAGES = {
   tooLarge: "The sale is too large",
 } as const;
 
+/** The business's taxes in use, its default and its rounding (Settings). */
+export type CartCharges = {
+  taxRates: { id: string; name: string; rateBp: number }[];
+  defaultTaxId: string | null;
+  roundTo: number;
+};
+const NO_CART_CHARGES: CartCharges = { taxRates: [], defaultTaxId: null, roundTo: 0 };
+
+/** The tax of the cart: its own choice, else the default; one no longer in use is no choice. */
+export function cartTax(cart: Cart, charges: CartCharges) {
+  const find = (id: string | null) => charges.taxRates.find((x) => x.id === id) ?? null;
+  if (cart.taxRateId === null) return null;
+  return (cart.taxRateId && find(cart.taxRateId)) || find(charges.defaultTaxId);
+}
+
 /** What the cart comes to, or what is wrong with it. */
-export function cartFigures(cart: Cart): CartFigures {
+export function cartFigures(cart: Cart, charges: CartCharges = NO_CART_CHARGES): CartFigures {
   const errors: Record<string, string> = {};
   const lines = cart.lines.map((l) => {
     const q = l.quantity.trim();
@@ -214,6 +235,15 @@ export function cartFigures(cart: Cart): CartFigures {
   } catch {
     errors.discount = cart.discountType === "percent" ? CART_MESSAGES.percent : CART_MESSAGES.fixed;
   }
+  let shippingAmount = 0;
+  if (cart.shipping?.trim()) {
+    try {
+      shippingAmount = parseTaka(cart.shipping);
+      if (shippingAmount < 0 || shippingAmount > MAX_SHIPPING) throw new RangeError();
+    } catch {
+      errors.shipping = CART_MESSAGES.fixed;
+    }
+  }
   const items = lines.reduce((a, l) => a + l.enteredQuantity, 0);
   if (Object.keys(errors).length || !lines.length) return { totals: null, items, errors };
   // A discount above its amount is reported on the line (or the invoice) it belongs to.
@@ -229,7 +259,12 @@ export function cartFigures(cart: Cart): CartFigures {
   }
   if (Object.keys(errors).length) return { totals: null, items, errors };
   try {
-    return { totals: saleTotals(lines, discount), items, errors };
+    const totals = saleTotals(lines, discount, {
+      taxRateBp: cartTax(cart, charges)?.rateBp ?? 0,
+      shippingAmount,
+      roundTo: charges.roundTo,
+    });
+    return { totals, items, errors };
   } catch (err) {
     errors.discount =
       err instanceof RangeError && /Discount/.test(err.message)
@@ -448,6 +483,10 @@ function cartBody(cart: Cart) {
       cart.discountType === "none" || cart.discountValue.trim() === ""
         ? { type: "none" as const, value: "" }
         : { type: cart.discountType, value: cart.discountValue.trim() },
+    // Left out unless chosen: then the server applies the default (D100).
+    ...(cart.taxRateId === undefined ? {} : { taxRateId: cart.taxRateId }),
+    shippingAmount: cart.shipping?.trim() || undefined,
+    shippingNote: cart.shippingNote?.trim() || undefined,
   };
 }
 
@@ -463,6 +502,9 @@ export type DraftCartData = {
     agentId: string | null;
     discountType: DiscountType;
     discountValue: number;
+    taxRateId?: string | null;
+    shippingAmount?: Poisha;
+    shippingNote?: string | null;
     lines: {
       productId: string;
       unitId: string | null;
@@ -519,6 +561,9 @@ export function cartFromDraft(
       }),
       customer: data.customer ?? walkIn,
       agentId: data.draft.agentId,
+      ...(data.draft.taxRateId === undefined ? {} : { taxRateId: data.draft.taxRateId }),
+      ...(data.draft.shippingAmount ? { shipping: takaText(data.draft.shippingAmount) } : {}),
+      ...(data.draft.shippingNote ? { shippingNote: data.draft.shippingNote } : {}),
       note: data.draft.note ?? "",
       staffNote: data.draft.staffNote ?? "",
       draft: { id: data.draft.id, kind: data.draft.kind, refNo: data.draft.refNo },

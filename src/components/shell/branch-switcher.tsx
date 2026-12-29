@@ -29,7 +29,7 @@ export function BranchSwitcher({
     const only = branches[0]!;
     return (
       <span
-        className="flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium text-navy shadow-sm"
+        className="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium text-navy shadow-sm"
         title={t("shell.branch")}
       >
         <Store aria-hidden className="size-4 text-brand-blue" />
@@ -53,15 +53,15 @@ export function BranchSwitcher({
   }
 
   return (
-    <div className="flex flex-col">
-      <label className="flex items-center gap-2 rounded-lg border border-line bg-white px-2 py-1 text-sm font-medium text-navy shadow-sm focus-within:ring-2 focus-within:ring-brand-blue">
-        <Store aria-hidden className="size-4 shrink-0 text-brand-blue" />
+    <div className="flex min-w-0 flex-col">
+      <label className="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-white px-2 py-1 text-sm font-medium text-navy shadow-sm focus-within:ring-2 focus-within:ring-brand-blue">
+        <Store aria-hidden className="hidden size-4 shrink-0 text-brand-blue sm:block" />
         <span className="sr-only">{t("shell.branch")}</span>
         <select
           value={currentBranchId ?? ""}
           disabled={pending}
           onChange={(e) => onChange(e.target.value)}
-          className="h-8 max-w-[7.5rem] truncate bg-transparent text-navy outline-none sm:max-w-[14rem] [&>option]:text-ink"
+          className="h-8 w-full min-w-0 max-w-[7.5rem] truncate bg-transparent text-navy outline-none sm:max-w-[14rem] [&>option]:text-ink"
         >
           {branches.map((b) => (
             <option key={b.id} value={b.id}>

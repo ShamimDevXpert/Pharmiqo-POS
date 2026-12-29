@@ -3,6 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
+import { LanguageSwitch } from "@/components/shell/language-switch";
 import { SignOutButton } from "@/components/sign-out-button";
 
 export function UserMenu({
@@ -32,7 +33,7 @@ export function UserMenu({
   }, [open]);
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative shrink-0">
       <button
         type="button"
         aria-haspopup="menu"
@@ -62,6 +63,10 @@ export function UserMenu({
               {roleName}
             </div>
           </div>
+          <LanguageSwitch
+            role="menuitem"
+            className="mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-workspace md:hidden"
+          />
           <SignOutButton
             className="mt-1 w-full rounded-md px-3 py-2 text-left text-sm hover:bg-workspace"
             role="menuitem"

@@ -31,6 +31,9 @@ describe("sale totals (Q2, D60)", () => {
       lineDiscounts: 2500,
       subtotal: 22500,
       discountAmount: 0,
+      taxAmount: 0,
+      shippingAmount: 0,
+      roundOff: 0,
       total: 22500,
     });
   });
@@ -317,6 +320,8 @@ describe("sale input", () => {
       note: " ",
     });
     expect(v).toEqual({
+      shippingAmount: 0,
+      shippingNote: null,
       customerId: null,
       agentId: null,
       expectedTotal: null,

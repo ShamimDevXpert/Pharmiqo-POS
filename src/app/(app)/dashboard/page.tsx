@@ -18,6 +18,7 @@ import { Forbidden } from "@/components/forbidden";
 import { ExpiryBadge } from "@/components/stock/stock-pages";
 import { businessDate, formatDisplayDate } from "@/lib/dates";
 import { t, type MessageKey } from "@/lib/i18n";
+import { currentLocale, localName } from "@/lib/i18n/locale";
 import { formatTaka } from "@/lib/money";
 import { requireStaffWith } from "@/server/auth/page-guard";
 import { dashboardSales, type DashboardDay, type DashboardSales } from "@/server/domain/dashboard";
@@ -30,9 +31,12 @@ export const dynamic = "force-dynamic";
 const card = "card rounded-2xl p-5";
 const alertRow = "flex items-baseline justify-between gap-3 border-b border-line/70 py-2.5 text-sm";
 
+/** Names of days and months in the language of the page; the digits stay Latin (D107). */
+const DATE_LOCALE = { en: "en-GB", bn: "bn-BD-u-nu-latn" } as const;
+
 /** "Wednesday, 16 December 2026" for an ISO business date. */
 function longDate(iso: string): string {
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
+  return new Date(`${iso}T00:00:00Z`).toLocaleDateString(DATE_LOCALE[currentLocale()], {
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -56,7 +60,8 @@ export default async function DashboardPage() {
   const ctx = await requireStaffWith("dashboard.view");
   if (!ctx) return <Forbidden />;
 
-  const at = ctx.currentBranch;
+  const current = ctx.currentBranch;
+  const at = current && { ...current, name: localName(current) };
   const today = businessDate(new Date());
   const [alerts, sales] = await Promise.all([
     at && ctx.permissions.has("stock.view") ? stockAlerts(ctx, at.id) : null,
@@ -89,8 +94,8 @@ export default async function DashboardPage() {
   const context = [
     {
       label: t("dashboard.organization"),
-      value: ctx.organization.name,
-      sub: ctx.organization.nameBn,
+      value: localName(ctx.organization),
+      sub: currentLocale() === "bn" ? null : ctx.organization.nameBn,
     },
     { label: t("dashboard.branch"), value: at?.name ?? "—", sub: at?.code ?? null },
     { label: t("dashboard.role"), value: ctx.role.name, sub: null },
@@ -414,7 +419,7 @@ function WeekChart({ week, branch }: { week: DashboardDay[]; branch: string }) {
   const dayLabel = (d: DashboardDay, i: number) =>
     i === week.length - 1
       ? t("stockView.today")
-      : new Date(`${d.date}T00:00:00Z`).toLocaleDateString("en-GB", {
+      : new Date(`${d.date}T00:00:00Z`).toLocaleDateString(DATE_LOCALE[currentLocale()], {
           weekday: "short",
           timeZone: "UTC",
         });

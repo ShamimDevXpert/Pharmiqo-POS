@@ -16,9 +16,10 @@ import {
   user,
   type SaleDraftLine,
 } from "@/server/db/schema";
+import { chargeOptions } from "@/server/domain/charges";
 import { DomainError } from "@/server/domain/errors";
 import { posCustomers, posProducts, type PosCustomer, type PosProduct } from "@/server/domain/pos";
-import { canSell, canViewAllSales, checkCart } from "@/server/domain/sales";
+import { canChangePrice, canSell, canViewAllSales, checkCart } from "@/server/domain/sales";
 import { idempotent, type Tx } from "@/server/domain/stock";
 
 const forbidden = () => new AuthError(403, "FORBIDDEN", "You do not have permission to do that.");
@@ -115,7 +116,13 @@ export async function saveDraft(
   return getDb().transaction((tx) =>
     idempotent(tx, ctx, "sale_draft", key, { id, input }, async () => {
       const branchId = await registerBranch(tx, ctx);
-      const { customer, agent, lines: priced, totals } = await checkCart(tx, ctx, input);
+      const {
+        customer,
+        agent,
+        lines: priced,
+        totals,
+        chargeValues,
+      } = await checkCart(tx, ctx, input);
       const items = input.lines.reduce((a, l) => a + l.quantity, 0);
       const lines: SaleDraftLine[] = input.lines.map((l, i) => ({
         productId: l.productId,
@@ -136,6 +143,7 @@ export async function saveDraft(
         lines,
         discountType: input.discount.type,
         discountValue: input.discount.value,
+        ...chargeValues,
         items,
         total: totals.total,
         note: input.note,
@@ -393,6 +401,12 @@ export type SaleDraftView = SaleDraftRow & {
   customerCode: string;
   discountType: "none" | "fixed" | "percent";
   discountValue: number;
+  taxName: string | null;
+  taxRateBp: number;
+  taxAmount: number;
+  shippingAmount: number;
+  shippingNote: string | null;
+  roundOff: number;
   /** The lines as saved (D83). */
   lines: SaleDraftLine[];
 };
@@ -411,6 +425,12 @@ export async function getDraft(ctx: StaffContext, id: string): Promise<SaleDraft
       customerCode: contact.code,
       discountType: saleDraft.discountType,
       discountValue: saleDraft.discountValue,
+      taxName: saleDraft.taxName,
+      taxRateBp: saleDraft.taxRateBp,
+      taxAmount: saleDraft.taxAmount,
+      shippingAmount: saleDraft.shippingAmount,
+      shippingNote: saleDraft.shippingNote,
+      roundOff: saleDraft.roundOff,
       lines: saleDraft.lines,
     })
     .from(saleDraft)
@@ -431,6 +451,10 @@ export type DraftCart = {
     agentId: string | null;
     discountType: "none" | "fixed" | "percent";
     discountValue: number;
+    /** Absent when the tax is not this user's to choose: the default applies (D100). */
+    taxRateId?: string | null;
+    shippingAmount: number;
+    shippingNote: string | null;
     lines: Pick<SaleDraftLine, "productId" | "unitId" | "quantity" | "unitPrice" | "discount">[];
   };
   customer: PosCustomer | null;
@@ -457,6 +481,9 @@ export async function draftCart(ctx: StaffContext, id: string): Promise<DraftCar
       lines: saleDraft.lines,
       discountType: saleDraft.discountType,
       discountValue: saleDraft.discountValue,
+      taxRateId: saleDraft.taxRateId,
+      shippingAmount: saleDraft.shippingAmount,
+      shippingNote: saleDraft.shippingNote,
       total: saleDraft.total,
       note: saleDraft.note,
       staffNote: saleDraft.staffNote,
@@ -480,7 +507,12 @@ export async function draftCart(ctx: StaffContext, id: string): Promise<DraftCar
     posCustomers(ctx, { q: "", limit: 1 }, found.customerId),
     posProducts(ctx, { q: "", category: null, brand: null, limit: 1 }, ids),
   ]);
-  const { branchId: _b, createdBy: _c, customerId: _cu, status: _s, ...draft } = found;
+  const { branchId: _b, createdBy: _c, customerId: _cu, status: _s, taxRateId, ...rest } = found;
+  // A tax taken out of use since falls back to the default, like a price changed since.
+  const { taxRates } = await chargeOptions(db, ctx.organization.id);
+  const keepTax =
+    canChangePrice(ctx) && (taxRateId === null || taxRates.some((x) => x.id === taxRateId));
+  const draft = keepTax ? { ...rest, taxRateId } : rest;
   void _b;
   void _c;
   void _cu;

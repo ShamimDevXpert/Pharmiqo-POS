@@ -29,7 +29,8 @@ export type ShellNavIcon =
   | "quotations"
   | "pos"
   | "cashRegister"
-  | "registers";
+  | "registers"
+  | "settings";
 
 export type ShellNavLink = { href: string; labelKey: MessageKey; icon: ShellNavIcon };
 export type ShellNavEntry =

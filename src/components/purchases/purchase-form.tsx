@@ -4,11 +4,12 @@ import { Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { chargeRows } from "@/components/sales/charge-rows";
 import { parseDisplayDate } from "@/lib/dates";
 import { t } from "@/lib/i18n";
 import { formatTaka, parseTaka } from "@/lib/money";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/payments";
-import { parsePercentBp } from "@/lib/percent";
+import { formatPercentBp, parsePercentBp } from "@/lib/percent";
 import { productLabel } from "@/lib/products";
 import {
   MAX_PURCHASE_LINES,
@@ -40,6 +41,11 @@ export type PurchaseFormValues = {
   payTermUnit: "" | "days" | "months";
   discountType: DiscountType;
   discountValue: string;
+  taxRateId: string;
+  shippingAmount: string;
+  shippingNote: string;
+  /** Taka, minus allowed: as on the supplier's invoice. */
+  roundOff: string;
   note: string;
   /** Taka paid to the supplier now; "" = nothing. Used only while the status is Received. */
   paymentAmount: string;
@@ -75,6 +81,8 @@ export function PurchaseForm(props: {
   expectedUpdatedAt?: string;
   branches: { id: string; name: string }[];
   suppliers: SupplierOption[];
+  /** The taxes in use (Settings). */
+  taxRates: { id: string; name: string; rateBp: number }[];
   /** The user may record supplier payments (purchases.pay). */
   canPay: boolean;
   initial: PurchaseFormValues;
@@ -196,7 +204,15 @@ export function PurchaseForm(props: {
           : v.discountType === "percent"
             ? parsePercentBp(v.discountValue || "0")
             : parseTaka(v.discountValue || "0");
-      return purchaseTotals(parsed, { type: v.discountType, value });
+      return purchaseTotals(
+        parsed,
+        { type: v.discountType, value },
+        {
+          taxRateBp: props.taxRates.find((x) => x.id === v.taxRateId)?.rateBp ?? 0,
+          shippingAmount: parseTaka(v.shippingAmount || "0"),
+          roundOff: parseTaka(v.roundOff || "0"),
+        },
+      );
     } catch {
       return null;
     }
@@ -243,6 +259,10 @@ export function PurchaseForm(props: {
       payTermValue: v.payTermValue,
       payTermUnit: v.payTermUnit,
       discount: { type: v.discountType, value: v.discountValue },
+      taxRateId: v.taxRateId,
+      shippingAmount: v.shippingAmount,
+      shippingNote: v.shippingNote,
+      roundOff: v.roundOff,
       note: v.note,
       ...(payNow ? { payment: { amount: v.paymentAmount, method: v.paymentMethod } } : {}),
       lines: lines.map((l, i) => {
@@ -793,6 +813,78 @@ export function PurchaseForm(props: {
               />
               {errorOf("discount.value")}
             </div>
+            {props.taxRates.length > 0 && (
+              <div>
+                <label className={labelCls} htmlFor={`${uid}-taxRateId`}>
+                  {t("charges.tax")}
+                </label>
+                <select
+                  {...fieldProps("taxRateId")}
+                  form={`${uid}-form`}
+                  value={v.taxRateId}
+                  onChange={(e) => set("taxRateId", e.target.value)}
+                  className={`${inputCls} mt-1`}
+                >
+                  <option value="">{t("charges.noTax")}</option>
+                  {props.taxRates.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name} ({formatPercentBp(x.rateBp)}%)
+                    </option>
+                  ))}
+                </select>
+                {errorOf("taxRateId")}
+              </div>
+            )}
+            <div>
+              <label className={labelCls} htmlFor={`${uid}-shippingAmount`}>
+                {t("charges.shipping")}
+              </label>
+              <input
+                {...fieldProps("shippingAmount")}
+                form={`${uid}-form`}
+                inputMode="decimal"
+                autoComplete="off"
+                maxLength={12}
+                value={v.shippingAmount}
+                onChange={(e) => set("shippingAmount", e.target.value)}
+                className={`${inputCls} mt-1 tabular-nums`}
+              />
+              {errorOf("shippingAmount")}
+            </div>
+            <div>
+              <label className={labelCls} htmlFor={`${uid}-shippingNote`}>
+                {t("charges.shippingNote")}
+              </label>
+              <input
+                {...fieldProps("shippingNote")}
+                form={`${uid}-form`}
+                autoComplete="off"
+                maxLength={200}
+                value={v.shippingNote}
+                onChange={(e) => set("shippingNote", e.target.value)}
+                className={`${inputCls} mt-1`}
+              />
+              {errorOf("shippingNote")}
+            </div>
+            <div>
+              <label className={labelCls} htmlFor={`${uid}-roundOff`}>
+                {t("charges.roundOff")}
+              </label>
+              <input
+                {...fieldProps("roundOff")}
+                form={`${uid}-form`}
+                autoComplete="off"
+                maxLength={8}
+                value={v.roundOff}
+                onChange={(e) => set("roundOff", e.target.value)}
+                aria-describedby={`${uid}-roundOff-hint${errors.roundOff ? ` ${uid}-roundOff-err` : ""}`}
+                className={`${inputCls} mt-1 tabular-nums`}
+              />
+              {errorOf("roundOff")}
+              <p id={`${uid}-roundOff-hint`} className="mt-1 text-xs text-muted">
+                {t("charges.roundOffHint")}
+              </p>
+            </div>
             <div className="sm:col-span-2">
               <label className={labelCls} htmlFor={`${uid}-note`}>
                 {t("purchases.field.note")}
@@ -866,6 +958,19 @@ export function PurchaseForm(props: {
             <dd data-total="discount" className="text-right">
               {preview ? formatTaka(preview.discountAmount) : "—"}
             </dd>
+            {preview &&
+              chargeRows({
+                taxName: props.taxRates.find((x) => x.id === v.taxRateId)?.name ?? null,
+                taxRateBp: props.taxRates.find((x) => x.id === v.taxRateId)?.rateBp ?? 0,
+                ...preview,
+              }).map(([key, name, value]) => (
+                <div key={key} className="contents">
+                  <dt className="text-muted">{name}</dt>
+                  <dd data-total={key} className="text-right">
+                    {value}
+                  </dd>
+                </div>
+              ))}
             <dt className="border-t border-line pt-2 text-base font-semibold text-navy">
               {t("purchases.total")}
             </dt>

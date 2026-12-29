@@ -13,10 +13,12 @@ import {
   labelRequestQuery,
   pagesNeeded,
   parseLabelRequest,
+  type LabelLayoutId,
 } from "@/lib/labels";
 import { formatTaka } from "@/lib/money";
 import { productLabel } from "@/lib/products";
 import { requireStaff } from "@/server/auth/page-guard";
+import { labelSetup } from "@/server/domain/label-layouts";
 import { batchesForLabels, canViewProducts, productsForLabels } from "@/server/domain/products";
 
 export const metadata: Metadata = { title: "Label preview" };
@@ -35,8 +37,11 @@ export default async function LabelPreviewPage(props: {
   const flat = Object.fromEntries(
     Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
   );
-  const { request, problems } = parseLabelRequest(flat);
-  const layout = LABEL_LAYOUTS[request.layout];
+  const setup = await labelSetup(ctx.organization.id);
+  const { request, problems } = parseLabelRequest(flat, setup);
+  const own = setup.own.find((s) => s.id === request.layout);
+  const layoutId = request.layout as LabelLayoutId;
+  const layout = own?.layout ?? LABEL_LAYOUTS[layoutId];
   const [products, batches] = await Promise.all([
     productsForLabels(ctx, [...new Set(request.items.map((i) => i.id))]),
     batchesForLabels(
@@ -98,7 +103,7 @@ export default async function LabelPreviewPage(props: {
   };
   const total = arts.reduce((n, a) => n + a.quantity, 0);
   const pages = pagesNeeded(layout, total, request.start);
-  const query = labelRequestQuery(kept);
+  const query = labelRequestQuery(kept, setup.preset);
   const back = query ? `/products/labels?${query}` : "/products/labels";
   const paper =
     layout.kind === "sheet"
@@ -130,7 +135,7 @@ export default async function LabelPreviewPage(props: {
                 ? t("labels.total.sheet", { labels: String(total), pages: String(pages) })
                 : t("labels.total.roll", { labels: String(total) })}
               {" · "}
-              {t(`labels.layout.${request.layout}`)}
+              {own?.name ?? t(`labels.layout.${layoutId}`)}
             </p>
           </div>
           <div className="flex items-center gap-2">

@@ -16,6 +16,7 @@ import {
   stockMovement,
   unit,
 } from "@/server/db/schema";
+import { expiryAlertDays } from "@/server/domain/settings";
 import { DomainError } from "@/server/domain/errors";
 
 export type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -366,6 +367,7 @@ export async function productStock(ctx: StaffContext, productId: string): Promis
         .orderBy(sql`${batch.expiryDate} asc nulls last`, asc(batch.createdAt), asc(batch.id))
     : [];
   const today = businessDate(new Date());
+  const soonDays = await expiryAlertDays(org);
   const costVisible = canSeeCost(ctx);
   const mayReverse = ctx.permissions.has("stock.opening");
   const perBranch = new Map<string, number>();
@@ -386,7 +388,7 @@ export async function productStock(ctx: StaffContext, productId: string): Promis
       branchName: r.branchName,
       lotNumber: r.lotNumber,
       expiryDate: r.expiryDate,
-      expiry: expiryState(r.expiryDate, today),
+      expiry: expiryState(r.expiryDate, today, soonDays),
       quantity: r.quantity,
       unitCost: costVisible ? r.unitCost : null,
       source: r.source,

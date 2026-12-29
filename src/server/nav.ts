@@ -158,6 +158,12 @@ const NAV: (NavLink | NavGroup)[] = [
       },
     ],
   },
+  {
+    href: "/settings",
+    labelKey: "nav.settings",
+    icon: "settings",
+    permission: ["settings.manage", "branches.manage"],
+  },
 ];
 
 const allowed = (ctx: StaffContext, p: Permission | Permission[]) =>

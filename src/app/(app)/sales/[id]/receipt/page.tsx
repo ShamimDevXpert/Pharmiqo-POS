@@ -12,7 +12,7 @@ export default async function Page(props: {
   return (
     <SaleReceiptPage
       id={id}
-      paper={sp.paper === "a4" ? "a4" : "80mm"}
+      paper={sp.paper === "a4" || sp.paper === "80mm" ? sp.paper : null}
       autoprint={sp.autoprint === "1"}
     />
   );

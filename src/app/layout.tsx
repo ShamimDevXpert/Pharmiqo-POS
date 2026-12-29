@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
+import { LOCALE_COOKIE, toLocale } from "@/lib/i18n/locale";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -14,9 +16,11 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // `t()` in the browser reads the language from here (D107).
+  const locale = toLocale((await cookies()).get(LOCALE_COOKIE)?.value);
   return (
-    <html lang="en">
+    <html lang={locale}>
       <body className="min-h-dvh">{children}</body>
     </html>
   );

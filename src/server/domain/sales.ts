@@ -42,6 +42,7 @@ import {
   unit,
   user,
 } from "@/server/db/schema";
+import { saleCharges } from "@/server/domain/charges";
 import { DomainError } from "@/server/domain/errors";
 import { advanceSources } from "@/server/domain/advance";
 import { idempotent, postStock, type StockEntry, type Tx } from "@/server/domain/stock";
@@ -104,7 +105,10 @@ export type SaleResult = {
   change: number;
 };
 
-type CartCheckInput = Pick<SaleInput, "customerId" | "agentId" | "discount"> & {
+type CartCheckInput = Pick<
+  SaleInput,
+  "customerId" | "agentId" | "discount" | "taxRateId" | "shippingAmount" | "shippingNote"
+> & {
   /** Lot choices (D91) are not part of what a cart is checked for; drafts never carry them. */
   lines: SaleDraftInput["lines"];
   expectedTotal?: number | null;
@@ -215,6 +219,7 @@ export async function checkCart(tx: Tx, ctx: StaffContext, input: CartCheckInput
     throw forbidden("PRICE_OVERRIDE", "You are not allowed to change the selling price.");
   }
 
+  const { charges, snapshot } = await saleCharges(tx, ctx, input);
   let totals;
   try {
     totals = saleTotals(
@@ -225,6 +230,7 @@ export async function checkCart(tx: Tx, ctx: StaffContext, input: CartCheckInput
         discount: l.line.discount,
       })),
       input.discount,
+      charges,
     );
   } catch (err) {
     if (err instanceof RangeError) throw invalid([{ path: "lines", message: err.message }]);
@@ -239,7 +245,7 @@ export async function checkCart(tx: Tx, ctx: StaffContext, input: CartCheckInput
     throw new DomainError(
       409,
       "TOTAL_CHANGED",
-      `The total is now ${formatTaka(totals.total)}, not ${formatTaka(input.expectedTotal)}: a price has changed. Check the cart and take the payment again.`,
+      `The total is now ${formatTaka(totals.total)}, not ${formatTaka(input.expectedTotal)}: a price, the tax or the rounding has changed. Check the cart and take the payment again.`,
       { total: totals.total, expectedTotal: input.expectedTotal },
     );
   }
@@ -265,7 +271,14 @@ export async function checkCart(tx: Tx, ctx: StaffContext, input: CartCheckInput
     );
   }
 
-  return { customer, agent, lines, totals, groupRate, productIds };
+  /** The charges as every document keeps them. */
+  const chargeValues = {
+    ...snapshot,
+    taxAmount: totals.taxAmount,
+    shippingAmount: totals.shippingAmount,
+    roundOff: totals.roundOff,
+  };
+  return { customer, agent, lines, totals, groupRate, productIds, chargeValues };
 }
 
 /**
@@ -306,11 +319,8 @@ export async function postSale(
       const branchId = register.branchId;
       const today = businessDate(new Date());
 
-      const { customer, agent, lines, totals, groupRate, productIds } = await checkCart(
-        tx,
-        ctx,
-        input,
-      );
+      const { customer, agent, lines, totals, groupRate, productIds, chargeValues } =
+        await checkCart(tx, ctx, input);
 
       // D91: a chosen lot needs the permission; the reason is checked by the input schema.
       if (input.lines.some((l) => l.batchId) && !canChooseLot(ctx)) {
@@ -519,6 +529,7 @@ export async function postSale(
           discountType: input.discount.type,
           discountValue: input.discount.value,
           discountAmount: totals.discountAmount,
+          ...chargeValues,
           total: totals.total,
           cashTendered: settlement.cashTendered,
           changeGiven: settlement.change,
@@ -685,6 +696,12 @@ export type SaleView = {
   discountType: "none" | "fixed" | "percent";
   discountValue: number;
   discountAmount: number;
+  taxName: string | null;
+  taxRateBp: number;
+  taxAmount: number;
+  shippingAmount: number;
+  shippingNote: string | null;
+  roundOff: number;
   total: number;
   cashTendered: number | null;
   change: number;
@@ -783,6 +800,12 @@ export async function getSale(ctx: StaffContext, id: string): Promise<SaleView> 
       discountType: sale.discountType,
       discountValue: sale.discountValue,
       discountAmount: sale.discountAmount,
+      taxName: sale.taxName,
+      taxRateBp: sale.taxRateBp,
+      taxAmount: sale.taxAmount,
+      shippingAmount: sale.shippingAmount,
+      shippingNote: sale.shippingNote,
+      roundOff: sale.roundOff,
       total: sale.total,
       cashTendered: sale.cashTendered,
       change: sale.changeGiven,

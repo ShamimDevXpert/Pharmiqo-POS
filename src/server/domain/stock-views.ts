@@ -16,7 +16,7 @@ import {
 import type { SQL } from "drizzle-orm";
 import { businessDate } from "@/lib/dates";
 import { productLabel } from "@/lib/products";
-import { EXPIRY_SOON_DAYS, expiryState, type ExpiryState } from "@/lib/stock";
+import { expiryState, type ExpiryState } from "@/lib/stock";
 import type { StockExpiryQuery, StockReportQuery } from "@/lib/validation/stock-views";
 import { AuthError, type StaffContext } from "@/server/auth/context";
 import { getDb } from "@/server/db/client";
@@ -30,6 +30,7 @@ import {
   stockBalance,
   unit,
 } from "@/server/db/schema";
+import { expiryAlertDays } from "@/server/domain/settings";
 
 function need(ctx: StaffContext) {
   if (!ctx.permissions.has("stock.view")) {
@@ -204,12 +205,13 @@ export async function stockReport(
     )
     .where(and(...where));
   const today = businessDate(new Date());
+  const soonDays = await expiryAlertDays(ctx.organization.id);
   return {
     items: rows.map(({ name, strength, value, ...r }): StockReportRow => ({
       ...r,
       productName: productLabel({ name, strength }),
       status: stockStatus(r.quantity, r.alertQuantity),
-      expiry: expiryState(r.nextExpiry, today),
+      expiry: expiryState(r.nextExpiry, today, soonDays),
       value: costVisible ? value : null,
     })),
     total: sum?.n ?? 0,
@@ -264,6 +266,7 @@ export async function stockExpiry(
     return { items: [] as StockExpiryRow[], total: 0, page: q.page, pageSize: q.pageSize };
   }
   const today = businessDate(new Date());
+  const soonDays = await expiryAlertDays(ctx.organization.id);
   const where: SQL[] = [
     eq(stockBalance.organizationId, ctx.organization.id),
     inArray(stockBalance.branchId, ids),
@@ -273,7 +276,12 @@ export async function stockExpiry(
   if (q.view === "expired") where.push(sql`${batch.expiryDate} <= ${today}::date`);
   if (q.view === "none") where.push(isNull(batch.expiryDate));
   if (q.view === "attention") {
-    where.push(sql`${batch.expiryDate} <= ${plusDays(today, EXPIRY_SOON_DAYS)}::date`);
+    where.push(sql`${batch.expiryDate} <= ${plusDays(today, soonDays)}::date`);
+  }
+  if (q.view === "soon") {
+    where.push(
+      sql`${batch.expiryDate} > ${today}::date and ${batch.expiryDate} <= ${plusDays(today, soonDays)}::date`,
+    );
   }
   if (q.view === "d30" || q.view === "d60" || q.view === "d90") {
     where.push(
@@ -336,7 +344,7 @@ export async function stockExpiry(
     items: rows.map(({ name, strength, ...r }): StockExpiryRow => ({
       ...r,
       productName: productLabel({ name, strength }),
-      expiry: expiryState(r.expiryDate, today),
+      expiry: expiryState(r.expiryDate, today, soonDays),
       daysLeft: r.expiryDate ? daysUntil(r.expiryDate, today) : null,
     })),
     total: sum?.n ?? 0,
@@ -349,13 +357,14 @@ export async function stockExpiry(
 export async function stockAlerts(ctx: StaffContext, branchId: string) {
   need(ctx);
   const common = { q: "", branch: branchId, category: "", brand: "", unit: "", page: 1 };
-  const [low, expired, soon] = await Promise.all([
+  const [low, expired, soon, soonDays] = await Promise.all([
     stockReport(ctx, { ...common, view: "alert", sort: "quantity", dir: "asc", pageSize: 10 }),
     stockExpiry(ctx, { ...common, view: "expired", sort: "expiry", dir: "asc", pageSize: 10 }),
-    stockExpiry(ctx, { ...common, view: "d90", sort: "expiry", dir: "asc", pageSize: 10 }),
+    stockExpiry(ctx, { ...common, view: "soon", sort: "expiry", dir: "asc", pageSize: 10 }),
+    expiryAlertDays(ctx.organization.id),
   ]);
   return {
-    soonDays: EXPIRY_SOON_DAYS,
+    soonDays,
     low: { count: low.total, items: low.items.slice(0, 5) },
     expiry: {
       expired: expired.total,

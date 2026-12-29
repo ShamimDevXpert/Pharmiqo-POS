@@ -24,6 +24,7 @@ import type {
   UpdateProductInput,
 } from "@/lib/validation/products";
 import { AuthError, type StaffContext } from "@/server/auth/context";
+import { mergeCustomFields, sameCustomFields, type CustomFields } from "@/lib/custom-fields";
 import { getDb } from "@/server/db/client";
 import {
   auditEvent,
@@ -37,6 +38,7 @@ import {
   unit,
 } from "@/server/db/schema";
 import { DomainError } from "@/server/domain/errors";
+import { extraFields } from "@/server/domain/settings";
 import { canViewStock, hasStockHistory, stockAtBranch } from "@/server/domain/stock";
 
 export type ProductPack = {
@@ -70,6 +72,8 @@ export type Product = {
   sellingPrice: number;
   rackLocation: string | null;
   description: string | null;
+  /** Extra fields (D103). */
+  customFields: CustomFields;
   isActive: boolean;
   /** Stock units on hand at the caller's selected branch; null when not shown (list only). */
   stock: number | null;
@@ -140,6 +144,7 @@ function toProduct(
     sellingPrice: r.p.sellingPrice,
     rackLocation: r.p.rackLocation,
     description: r.p.description,
+    customFields: r.p.customFields,
     isActive: r.p.isActive,
     stock: null,
     packs,
@@ -494,6 +499,7 @@ function mapUnique(err: unknown, sku: string | null): never {
 export async function createProduct(ctx: StaffContext, input: ProductInput): Promise<Product> {
   requireManage(ctx);
   const org = ctx.organization.id;
+  const extra = await extraFields(org, "product");
   try {
     const id = await getDb().transaction(async (tx) => {
       await assertReferences(tx, ctx, input);
@@ -502,7 +508,13 @@ export async function createProduct(ctx: StaffContext, input: ProductInput): Pro
       const sku = input.sku ?? (await nextSku(tx, org, input.barcodes));
       const [r] = await tx
         .insert(product)
-        .values({ organizationId: org, sku, createdBy: ctx.user.id, ...values(input) })
+        .values({
+          organizationId: org,
+          sku,
+          createdBy: ctx.user.id,
+          ...values(input),
+          customFields: mergeCustomFields({}, input.customFields, extra),
+        })
         .returning({ id: product.id });
       if (!r) throw new Error("Product insert failed");
       await writeChildren(tx, org, r.id, input);
@@ -536,7 +548,12 @@ export async function updateProduct(
   requireManage(ctx);
   const org = ctx.organization.id;
   const current = await load(ctx, id);
-  const next = { ...values(input), sku: input.sku ?? current.sku };
+  const extra = await extraFields(org, "product");
+  const next = {
+    ...values(input),
+    sku: input.sku ?? current.sku,
+    customFields: mergeCustomFields(current.customFields, input.customFields, extra),
+  };
   try {
     await getDb().transaction(async (tx) => {
       await assertReferences(tx, ctx, input);
@@ -579,6 +596,7 @@ export async function updateProduct(
         barcodes: codesChanged ? input.barcodes : [],
       });
       const fields: string[] = FIELDS.filter((f) => current[f] !== next[f]);
+      if (!sameCustomFields(current.customFields, next.customFields)) fields.push("customFields");
       if (packsChanged) fields.push("packs");
       if (codesChanged) fields.push("barcodes");
       if (fields.length) {

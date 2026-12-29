@@ -6,6 +6,7 @@
  *  - money is bigint poisha, quantities are bigint base units (later slices)
  *  - every tenant row carries organization_id
  */
+import type { CustomFields, FieldLabels } from "../../lib/custom-fields";
 import { relations, sql } from "drizzle-orm";
 import {
   bigint,
@@ -46,6 +47,8 @@ export const user = pgTable("user", {
   image: text("image"),
   username: text("username").unique(),
   displayUsername: text("display_username"),
+  /** D107: the language of the screens for this person, "en" or "bn". */
+  locale: varchar("locale", { length: 5 }).notNull().default("en"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -133,6 +136,8 @@ export const branch = pgTable(
     nameBn: text("name_bn"),
     address: text("address"),
     phone: text("phone"),
+    /** What this location's receipts show; null = the business's default layout. */
+    invoiceLayoutId: uuid("invoice_layout_id"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -141,8 +146,194 @@ export const branch = pgTable(
     uniqueIndex("branch_org_code_uq").on(t.organizationId, sql`lower(${t.code})`),
     uniqueIndex("branch_id_org_uq").on(t.id, t.organizationId),
     check("branch_code_format", sql`${t.code} ~ '^[A-Za-z0-9-]{2,16}$'`),
+    foreignKey({
+      name: "branch_invoice_layout_fk",
+      columns: [t.invoiceLayoutId, t.organizationId],
+      foreignColumns: [invoiceLayout.id, invoiceLayout.organizationId],
+    }).onDelete("restrict"),
   ],
 );
+
+/* ------------------------------------------------------------------ */
+/* Settings (S01): business, tax rates, layouts, printers               */
+/* ------------------------------------------------------------------ */
+
+/** Order taxes. A posted document keeps its own copy of the name and rate, so editing is safe. */
+export const taxRate = pgTable(
+  "tax_rate",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    name: varchar("name", { length: 60 }).notNull(),
+    rateBp: integer("rate_bp").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("tax_rate_org_name_uq").on(t.organizationId, sql`lower(${t.name})`),
+    uniqueIndex("tax_rate_id_org_uq").on(t.id, t.organizationId),
+    check("tax_rate_name_present", sql`btrim(${t.name}) <> ''`),
+    check("tax_rate_range", sql`${t.rateBp} between 0 and 10000`),
+  ],
+);
+
+/** What a receipt shows around the sale. The figures of the sale itself are always printed. */
+export const invoiceLayout = pgTable(
+  "invoice_layout",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    name: varchar("name", { length: 60 }).notNull(),
+    headerText: varchar("header_text", { length: 200 }),
+    footerText: varchar("footer_text", { length: 300 }),
+    showBangla: boolean("show_bangla").notNull().default(true),
+    showTaxNumber: boolean("show_tax_number").notNull().default(true),
+    showLicense: boolean("show_license").notNull().default(true),
+    showCustomerMobile: boolean("show_customer_mobile").notNull().default(true),
+    showSeller: boolean("show_seller").notNull().default(true),
+    showLots: boolean("show_lots").notNull().default(true),
+    showWords: boolean("show_words").notNull().default(true),
+    isDefault: boolean("is_default").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("invoice_layout_org_name_uq").on(t.organizationId, sql`lower(${t.name})`),
+    uniqueIndex("invoice_layout_id_org_uq").on(t.id, t.organizationId),
+    uniqueIndex("invoice_layout_one_default_uq")
+      .on(t.organizationId)
+      .where(sql`${t.isDefault}`),
+    check("invoice_layout_name_present", sql`btrim(${t.name}) <> ''`),
+  ],
+);
+
+/** The business's own sticker sizes, next to the built-in ones. Lengths in tenths of a mm. */
+export const labelLayout = pgTable(
+  "label_layout",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    name: varchar("name", { length: 60 }).notNull(),
+    /** roll: one sticker per page. sheet: a grid on A4. */
+    kind: varchar("kind", { length: 5 }).notNull(),
+    labelW: integer("label_w").notNull(),
+    labelH: integer("label_h").notNull(),
+    cols: integer("cols").notNull().default(1),
+    rows: integer("rows").notNull().default(1),
+    marginTop: integer("margin_top").notNull().default(0),
+    marginLeft: integer("margin_left").notNull().default(0),
+    gapX: integer("gap_x").notNull().default(0),
+    gapY: integer("gap_y").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("label_layout_org_name_uq").on(t.organizationId, sql`lower(${t.name})`),
+    uniqueIndex("label_layout_id_org_uq").on(t.id, t.organizationId),
+    check("label_layout_name_present", sql`btrim(${t.name}) <> ''`),
+    check(
+      "label_layout_shape",
+      sql`${t.labelW} between 200 and 2100 and ${t.labelH} between 100 and 2970 and ${t.marginTop} >= 0 and ${t.marginLeft} >= 0 and ${t.gapX} >= 0 and ${t.gapY} >= 0 and ((${t.kind} = 'roll' and ${t.cols} = 1 and ${t.rows} = 1 and ${t.marginTop} = 0 and ${t.marginLeft} = 0 and ${t.gapX} = 0 and ${t.gapY} = 0) or (${t.kind} = 'sheet' and ${t.cols} between 1 and 10 and ${t.rows} between 1 and 30 and ${t.marginLeft} + ${t.cols} * ${t.labelW} + (${t.cols} - 1) * ${t.gapX} <= 2100 and ${t.marginTop} + ${t.rows} * ${t.labelH} + (${t.rows} - 1) * ${t.gapY} <= 2970))`,
+    ),
+  ],
+);
+
+/**
+ * How a location prints its receipts: the paper, and whether the print window opens by itself.
+ * A web page cannot pick the device; the browser prints to the printer chosen on that computer.
+ */
+export const receiptPrinter = pgTable(
+  "receipt_printer",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id").notNull(),
+    name: varchar("name", { length: 60 }).notNull(),
+    paper: varchar("paper", { length: 4 }).notNull(),
+    autoPrint: boolean("auto_print").notNull().default(false),
+    isDefault: boolean("is_default").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("receipt_printer_branch_name_uq").on(t.branchId, sql`lower(${t.name})`),
+    uniqueIndex("receipt_printer_one_default_uq")
+      .on(t.branchId)
+      .where(sql`${t.isDefault}`),
+    index("receipt_printer_org_idx").on(t.organizationId),
+    foreignKey({
+      name: "receipt_printer_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    check("receipt_printer_name_present", sql`btrim(${t.name}) <> ''`),
+    check("receipt_printer_paper", sql`${t.paper} in ('80mm', 'a4')`),
+  ],
+);
+
+/** One row per business, created with it by a trigger; the names stay on `organization`. */
+export const businessSetting = pgTable(
+  "business_setting",
+  {
+    organizationId: uuid("organization_id")
+      .primaryKey()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    address: varchar("address", { length: 300 }),
+    phone: varchar("phone", { length: 20 }),
+    email: varchar("email", { length: 254 }),
+    website: varchar("website", { length: 200 }),
+    /** BIN / VAT registration number. */
+    taxNumber: varchar("tax_number", { length: 40 }),
+    /** Drug licence number. */
+    licenseNo: varchar("license_no", { length: 60 }),
+    /** Goods expiring within this many days are "expiring soon". */
+    expiryAlertDays: integer("expiry_alert_days").notNull().default(90),
+    /** Sale totals are rounded to this many poisha; 0 = not rounded. */
+    roundTo: integer("round_to").notNull().default(0),
+    /** The tax a new sale starts with; null = none. */
+    defaultTaxId: uuid("default_tax_id"),
+    /** A built-in sticker size or the id of a `label_layout`. */
+    defaultLabelLayout: varchar("default_label_layout", { length: 40 })
+      .notNull()
+      .default("roll-38x25"),
+    /** Names of the extra fields; a field without a name is not used. */
+    fieldLabels: jsonb("field_labels").$type<FieldLabels>().notNull().default({}),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "business_setting_default_tax_fk",
+      columns: [t.defaultTaxId, t.organizationId],
+      foreignColumns: [taxRate.id, taxRate.organizationId],
+    }).onDelete("restrict"),
+    check("business_setting_alert_days", sql`${t.expiryAlertDays} between 1 and 730`),
+    check("business_setting_round_to", sql`${t.roundTo} in (0, 100, 500)`),
+    check("business_setting_field_labels", sql`jsonb_typeof(${t.fieldLabels}) = 'object'`),
+  ],
+);
+
+/**
+ * What a sale, a saved cart or a purchase adds to its goods (D100): a copy of the tax's name and
+ * rate, the tax, shipping, and the rounding of the total.
+ */
+const chargeColumns = () => ({
+  taxRateId: uuid("tax_rate_id"),
+  taxName: varchar("tax_name", { length: 60 }),
+  taxRateBp: integer("tax_rate_bp").notNull().default(0),
+  taxAmount: bigint("tax_amount", { mode: "number" }).notNull().default(0),
+  shippingAmount: bigint("shipping_amount", { mode: "number" }).notNull().default(0),
+  shippingNote: varchar("shipping_note", { length: 200 }),
+  roundOff: bigint("round_off", { mode: "number" }).notNull().default(0),
+});
 
 /* ------------------------------------------------------------------ */
 /* Roles, permissions and memberships                                   */
@@ -339,6 +530,8 @@ export const contact = pgTable(
     /** Customers only; null = no limit. Poisha. */
     creditLimit: bigint("credit_limit", { mode: "number" }),
     customerGroupId: uuid("customer_group_id"),
+    /** Extra fields, named in Settings (`business_setting.field_labels`). */
+    customFields: jsonb("custom_fields").$type<CustomFields>().notNull().default({}),
     isActive: boolean("is_active").notNull().default(true),
     /** The organization's Walk-in Customer used by POS cash sales; protected. */
     isDefault: boolean("is_default").notNull().default(false),
@@ -632,6 +825,8 @@ export const product = pgTable(
     sellingPrice: bigint("selling_price", { mode: "number" }).notNull(),
     rackLocation: varchar("rack_location", { length: 60 }),
     description: varchar("description", { length: 1000 }),
+    /** Extra fields, named in Settings (`business_setting.field_labels`). */
+    customFields: jsonb("custom_fields").$type<CustomFields>().notNull().default({}),
     isActive: boolean("is_active").notNull().default(true),
     createdBy: text("created_by").references(() => user.id, { onDelete: "restrict" }),
     createdAt: createdAt(),
@@ -771,6 +966,7 @@ export const purchase = pgTable(
     discountValue: bigint("discount_value", { mode: "number" }).notNull().default(0),
     subtotal: bigint("subtotal", { mode: "number" }).notNull(),
     discountAmount: bigint("discount_amount", { mode: "number" }).notNull(),
+    ...chargeColumns(),
     total: bigint("total", { mode: "number" }).notNull(),
     note: varchar("note", { length: 500 }),
     receivedAt: timestamp("received_at", { withTimezone: true }),
@@ -806,8 +1002,17 @@ export const purchase = pgTable(
     ),
     check(
       "purchase_totals",
-      sql`${t.subtotal} >= 0 and ${t.discountAmount} between 0 and ${t.subtotal} and ${t.total} = ${t.subtotal} - ${t.discountAmount}`,
+      sql`${t.subtotal} >= 0 and ${t.discountAmount} between 0 and ${t.subtotal} and ${t.total} >= 0 and ${t.total} = ${t.subtotal} - ${t.discountAmount} + ${t.taxAmount} + ${t.shippingAmount} + ${t.roundOff}`,
     ),
+    check(
+      "purchase_charges",
+      sql`${t.taxRateBp} between 0 and 10000 and ${t.taxAmount} >= 0 and (${t.taxRateBp} > 0 or ${t.taxAmount} = 0) and ${t.shippingAmount} >= 0 and ${t.roundOff} between -9999 and 9999 and (${t.taxRateId} is null) = (${t.taxName} is null) and (${t.taxRateId} is not null or ${t.taxRateBp} = 0) and (${t.shippingNote} is null or btrim(${t.shippingNote}) <> '')`,
+    ),
+    foreignKey({
+      name: "purchase_tax_rate_fk",
+      columns: [t.taxRateId, t.organizationId],
+      foreignColumns: [taxRate.id, taxRate.organizationId],
+    }).onDelete("restrict"),
     check(
       "purchase_received_pair",
       sql`(${t.status} = 'received') = (${t.receivedAt} is not null)`,
@@ -1240,6 +1445,7 @@ export const sale = pgTable(
     /** Poisha (fixed) or basis points (percent); 0 for none. */
     discountValue: bigint("discount_value", { mode: "number" }).notNull().default(0),
     discountAmount: bigint("discount_amount", { mode: "number" }).notNull().default(0),
+    ...chargeColumns(),
     total: bigint("total", { mode: "number" }).notNull(),
     /** Cash handed over by the customer; null when no cash was tendered. */
     cashTendered: bigint("cash_tendered", { mode: "number" }),
@@ -1275,8 +1481,17 @@ export const sale = pgTable(
     }).onDelete("restrict"),
     check(
       "sale_totals",
-      sql`${t.subtotal} >= 0 and ${t.discountAmount} between 0 and ${t.subtotal} and ${t.total} = ${t.subtotal} - ${t.discountAmount}`,
+      sql`${t.subtotal} >= 0 and ${t.discountAmount} between 0 and ${t.subtotal} and ${t.total} >= 0 and ${t.total} = ${t.subtotal} - ${t.discountAmount} + ${t.taxAmount} + ${t.shippingAmount} + ${t.roundOff}`,
     ),
+    check(
+      "sale_charges",
+      sql`${t.taxRateBp} between 0 and 10000 and ${t.taxAmount} >= 0 and (${t.taxRateBp} > 0 or ${t.taxAmount} = 0) and ${t.shippingAmount} >= 0 and ${t.roundOff} between -9999 and 9999 and (${t.taxRateId} is null) = (${t.taxName} is null) and (${t.taxRateId} is not null or ${t.taxRateBp} = 0) and (${t.shippingNote} is null or btrim(${t.shippingNote}) <> '')`,
+    ),
+    foreignKey({
+      name: "sale_tax_rate_fk",
+      columns: [t.taxRateId, t.organizationId],
+      foreignColumns: [taxRate.id, taxRate.organizationId],
+    }).onDelete("restrict"),
     check(
       "sale_discount_shape",
       sql`(${t.discountType} = 'none' and ${t.discountValue} = 0 and ${t.discountAmount} = 0) or (${t.discountType} = 'fixed' and ${t.discountValue} = ${t.discountAmount}) or (${t.discountType} = 'percent' and ${t.discountValue} between 0 and 10000)`,
@@ -1738,6 +1953,7 @@ export const saleDraft = pgTable(
     lines: jsonb("lines").$type<SaleDraftLine[]>().notNull(),
     discountType: discountType("discount_type").notNull().default("none"),
     discountValue: bigint("discount_value", { mode: "number" }).notNull().default(0),
+    ...chargeColumns(),
     /** Units as entered, added up, and the total when it was last saved (a guide only). */
     items: integer("items").notNull(),
     total: bigint("total", { mode: "number" }).notNull(),
@@ -1781,6 +1997,15 @@ export const saleDraft = pgTable(
       "sale_draft_lines",
       sql`jsonb_typeof(${t.lines}) = 'array' and jsonb_array_length(${t.lines}) between 1 and 100`,
     ),
+    check(
+      "sale_draft_charges",
+      sql`${t.taxRateBp} between 0 and 10000 and ${t.taxAmount} >= 0 and (${t.taxRateBp} > 0 or ${t.taxAmount} = 0) and ${t.shippingAmount} >= 0 and ${t.roundOff} between -9999 and 9999 and (${t.taxRateId} is null) = (${t.taxName} is null) and (${t.taxRateId} is not null or ${t.taxRateBp} = 0) and (${t.shippingNote} is null or btrim(${t.shippingNote}) <> '')`,
+    ),
+    foreignKey({
+      name: "sale_draft_tax_rate_fk",
+      columns: [t.taxRateId, t.organizationId],
+      foreignColumns: [taxRate.id, taxRate.organizationId],
+    }).onDelete("restrict"),
     check("sale_draft_figures", sql`${t.items} > 0 and ${t.total} >= 0`),
     check(
       "sale_draft_discount_shape",

@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
+import { ExtraInputs } from "@/components/settings/extra-inputs";
+import type { CustomFields, NamedField } from "@/lib/custom-fields";
 import { t, type MessageKey } from "@/lib/i18n";
 
 export type ContactFormValues = {
@@ -43,11 +45,15 @@ export function ContactForm(props: {
   /** Types this user may choose (depends on suppliers.manage / customers.manage). */
   allowedTypes: ContactFormValues["type"][];
   groups: { id: string; name: string }[];
+  /** The business's own fields and what this contact has in them. */
+  extra: NamedField[];
+  customFields?: CustomFields;
   initial: ContactFormValues;
 }) {
   const router = useRouter();
   const uid = useId();
   const [v, setV] = useState<ContactFormValues>(props.initial);
+  const [custom, setCustom] = useState<CustomFields>(props.customFields ?? {});
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
   const isCustomer = v.type !== "supplier";
@@ -127,6 +133,7 @@ export function ContactForm(props: {
         // Customer-only fields are not sent for a supplier (the server would reject them).
         creditLimit: isCustomer ? v.creditLimit : "",
         customerGroupId: isCustomer ? v.customerGroupId : "",
+        customFields: custom,
         ...(props.mode === "edit" ? { expectedUpdatedAt: props.expectedUpdatedAt } : {}),
       };
       const res = await fetch(
@@ -196,7 +203,7 @@ export function ContactForm(props: {
         <h2 id={`${uid}-basic`} className="sr-only">
           {t("contacts.section.basic")}
         </h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             {label("type", "contacts.field.type", true)}
             <select
@@ -242,7 +249,7 @@ export function ContactForm(props: {
           </div>
         )}
 
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {text("prefix", "contacts.field.prefix", { max: 16 })}
           {text("firstName", "contacts.field.firstName", {
             required: v.kind === "individual",
@@ -252,7 +259,7 @@ export function ContactForm(props: {
           {text("lastName", "contacts.field.lastName", { max: 60 })}
         </div>
 
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {text("mobile", "contacts.field.mobile", {
             required: true,
             max: 20,
@@ -272,7 +279,7 @@ export function ContactForm(props: {
         <h2 id={`${uid}-more`} className="mb-4 text-base font-semibold text-navy">
           {t("contacts.section.more")}
         </h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {text("taxNumber", "contacts.field.taxNumber", { max: 40 })}
           <div>
             {label("payTermValue", "contacts.field.payTerm")}
@@ -284,7 +291,7 @@ export function ContactForm(props: {
                 maxLength={4}
                 autoComplete="off"
                 onChange={(e) => set("payTermValue", e.target.value)}
-                className={`${inputCls} w-24 shrink-0`}
+                className={`${inputCls} max-w-24`}
               />
               <label htmlFor={fid("payTermUnit")} className="sr-only">
                 {t("contacts.field.payTermUnit")}
@@ -347,6 +354,22 @@ export function ContactForm(props: {
           {err("address")}
         </div>
       </section>
+
+      {props.extra.length > 0 && (
+        <section className={card} aria-labelledby={`${uid}-extra`}>
+          <h2 id={`${uid}-extra`} className="mb-4 text-base font-semibold text-navy">
+            {t("settings.fields.section")}
+          </h2>
+          <ExtraInputs
+            fields={props.extra}
+            values={custom}
+            onChange={(k, value) => setCustom((prev) => ({ ...prev, [k]: value }))}
+            idOf={(path) => fid(path.replace(".", "-"))}
+            errorOf={() => undefined}
+            inputClass={inputCls}
+          />
+        </section>
+      )}
 
       <div className="flex justify-end gap-2">
         <button

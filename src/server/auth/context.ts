@@ -3,6 +3,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { getAuth } from "@/server/auth/auth";
 import { ALL_PERMISSIONS, isPermission, type Permission } from "@/server/auth/permissions";
+import { type Locale, toLocale } from "@/lib/i18n/locale";
 import { getDb } from "@/server/db/client";
 import {
   branch,
@@ -11,6 +12,7 @@ import {
   organization,
   role,
   rolePermission,
+  user,
 } from "@/server/db/schema";
 
 export const BRANCH_COOKIE = "pharmiqo.branch";
@@ -19,6 +21,8 @@ export type BranchSummary = { id: string; code: string; name: string; nameBn: st
 
 export type StaffContext = {
   user: { id: string; name: string; email: string; username: string | null };
+  /** The language this person chose (D107). */
+  locale: Locale;
   sessionId: string;
   organization: { id: string; name: string; nameBn: string | null };
   membershipId: string;
@@ -67,8 +71,10 @@ export async function loadStaffContext(
       orgId: organization.id,
       orgName: organization.name,
       orgNameBn: organization.nameBn,
+      locale: user.locale,
     })
     .from(membership)
+    .innerJoin(user, eq(user.id, membership.userId))
     .innerJoin(role, eq(role.id, membership.roleId))
     .innerJoin(organization, eq(organization.id, membership.organizationId))
     .where(
@@ -121,6 +127,7 @@ export async function loadStaffContext(
       email: s.user.email,
       username: (s.user as { username?: string | null }).username ?? null,
     },
+    locale: toLocale(m.locale),
     sessionId: s.session.id,
     organization: { id: m.orgId, name: m.orgName, nameBn: m.orgNameBn },
     membershipId: m.membershipId,

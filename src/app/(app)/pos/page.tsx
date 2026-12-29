@@ -4,9 +4,14 @@ import { Forbidden } from "@/components/forbidden";
 import { PosScreen } from "@/components/pos/pos-screen";
 import { businessDate } from "@/lib/dates";
 import { t } from "@/lib/i18n";
+import { localName } from "@/lib/i18n/locale";
 import { requireStaff } from "@/server/auth/page-guard";
 import { posCustomers, posOptions, posProducts } from "@/server/domain/pos";
+import { expiryAlertDays } from "@/server/domain/settings";
 import { currentRegister } from "@/server/domain/registers";
+import { receiptSetup } from "@/server/domain/receipt-setup";
+import { chargeOptions } from "@/server/domain/charges";
+import { getDb } from "@/server/db/client";
 import { suspendedSales } from "@/server/domain/sale-drafts";
 import { canChangePrice, canChooseLot, canDiscount, canSell } from "@/server/domain/sales";
 
@@ -39,21 +44,25 @@ export default async function Page(props: {
       </div>
     );
   }
-  const [options, products, customers, suspended] = await Promise.all([
+  const [options, products, customers, suspended, charges, setup, alertDays] = await Promise.all([
     posOptions(ctx),
     posProducts(ctx, { q: "", category: null, brand: null, limit: 24 }),
     posCustomers(ctx, { q: "", limit: 1 }),
     suspendedSales(ctx),
+    chargeOptions(getDb(), ctx.organization.id),
+    receiptSetup(ctx.organization.id, register.branchId),
+    expiryAlertDays(ctx.organization.id),
   ]);
+  const place = ctx.branches.find((b) => b.id === register.branchId);
   const walkIn = customers.items.find((c) => c.isDefault);
   // Every business has its Walk-in Customer; without it nothing can be sold for cash.
   if (!walkIn) throw new Error("The Walk-in Customer is missing");
   return (
     <PosScreen
-      register={{ id: register.id, branchName: register.branchName }}
+      register={{ id: register.id, branchName: place ? localName(place) : register.branchName }}
       otherBranch={
         ctx.currentBranch && ctx.currentBranch.id !== register.branchId
-          ? ctx.currentBranch.name
+          ? localName(ctx.currentBranch)
           : null
       }
       walkIn={walkIn}
@@ -62,6 +71,9 @@ export default async function Page(props: {
       brands={options.brands}
       products={products.items}
       canPrice={canChangePrice(ctx)}
+      charges={charges}
+      expiryAlertDays={alertDays}
+      printer={setup.printer}
       canDiscount={canDiscount(ctx)}
       canChooseLot={canChooseLot(ctx)}
       today={businessDate(new Date())}

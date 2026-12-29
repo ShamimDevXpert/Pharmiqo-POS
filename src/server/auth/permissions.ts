@@ -54,9 +54,14 @@ export const PERMISSIONS = {
     group: "Sell",
     label: "View every cash register and close another user's register",
   },
-  // Reserved for screens that are not built yet (M09 settings, M08 reports). Not offered in the
-  // role editor until their screen exists, so no role appears to grant a feature that is missing.
-  "branches.manage": { group: "Settings", label: "Manage business locations", ready: false },
+  "settings.manage": {
+    group: "Settings",
+    label:
+      "Change business settings, taxes, invoice and sticker layouts, printers and extra fields",
+  },
+  "branches.manage": { group: "Settings", label: "Add, edit and deactivate business locations" },
+  // Reserved for a screen that is not built yet. Not offered in the role editor until it exists,
+  // so no role appears to grant a feature that is missing.
   "audit.view": { group: "Reports", label: "View activity log", ready: false },
 } as const satisfies Record<string, { group: string; label: string; ready?: boolean }>;
 

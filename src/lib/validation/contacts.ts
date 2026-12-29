@@ -2,6 +2,7 @@ import { z } from "zod";
 import { parseTaka } from "@/lib/money";
 import { parsePercentBp } from "@/lib/percent";
 import { BD_PHONE_RE } from "@/lib/validation/agents";
+import { customFieldsInput } from "@/lib/validation/custom-fields";
 
 export const CONTACT_TYPES = ["supplier", "customer", "both"] as const;
 export const CONTACT_KINDS = ["individual", "business"] as const;
@@ -116,6 +117,7 @@ export const ContactInput = z
       .optional()
       .transform((v) => (v ? v : null))
       .refine((v) => v === null || z.uuid().safeParse(v).success, "Choose a customer group"),
+    customFields: customFieldsInput,
   })
   // Cross-field rules. `when` lets each rule run even if an unrelated field failed, so the form
   // shows every error at once (zod skips refinements after a failed transform otherwise).

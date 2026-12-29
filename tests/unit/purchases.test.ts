@@ -22,8 +22,8 @@ describe("purchaseTotals", () => {
     expect(t.discountAmount).toBe(0);
     expect(t.total).toBe(4550);
     expect(t.lines).toEqual([
-      { quantity: 10, lineTotal: 800, discountShare: 0, stockUnitCost: 80 },
-      { quantity: 30, lineTotal: 3750, discountShare: 0, stockUnitCost: 125 },
+      { quantity: 10, lineTotal: 800, discountShare: 0, goodsNet: 800, stockUnitCost: 80 },
+      { quantity: 30, lineTotal: 3750, discountShare: 0, goodsNet: 3750, stockUnitCost: 125 },
     ]);
   });
 
@@ -78,11 +78,18 @@ describe("purchaseTotals", () => {
       ],
       { type: "percent", value: 1000 },
     );
-    expect(t.lines[1]).toEqual({ quantity: 2, lineTotal: 0, discountShare: 0, stockUnitCost: 0 });
+    expect(t.lines[1]).toEqual({
+      quantity: 2,
+      lineTotal: 0,
+      discountShare: 0,
+      goodsNet: 0,
+      stockUnitCost: 0,
+    });
     expect(t.lines[0]).toEqual({
       quantity: 10,
       lineTotal: 5000,
       discountShare: 500,
+      goodsNet: 4500,
       stockUnitCost: 450,
     });
   });

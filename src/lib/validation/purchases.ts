@@ -5,6 +5,7 @@ import { PAYMENT_METHODS } from "@/lib/payments";
 import { parsePercentBp } from "@/lib/percent";
 import { MAX_PURCHASE_LINES, MAX_PURCHASE_SUBTOTAL, MAX_PURCHASE_UNIT_COST } from "@/lib/purchases";
 import { MAX_LINE_QUANTITY } from "@/lib/stock";
+import { roundOff, shippingAmount, shippingNote, taxRateId } from "@/lib/validation/charges";
 
 const isoDate = (required: string) =>
   z.string(required).refine((v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && isValidIsoDate(v), required);
@@ -127,6 +128,11 @@ export const PurchaseInput = z
       .optional()
       .transform((v) => (v ? v : null)),
     discount: Discount,
+    /** D101: as on the supplier's invoice. Left out: no tax. */
+    taxRateId: taxRateId.nullish().transform((v) => v ?? null),
+    shippingAmount,
+    shippingNote,
+    roundOff,
     note: z
       .string()
       .trim()

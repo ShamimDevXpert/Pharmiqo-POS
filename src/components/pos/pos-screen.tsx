@@ -26,6 +26,7 @@ import {
 } from "react";
 import { PaymentDialog } from "@/components/pos/pos-payment";
 import { LotDialog } from "@/components/pos/pos-lot";
+import { chargeRows } from "@/components/sales/charge-rows";
 import { RecentDialog, SuspendedDialog } from "@/components/pos/pos-saved";
 import { formatDisplayDate } from "@/lib/dates";
 import { t } from "@/lib/i18n";
@@ -34,6 +35,7 @@ import { formatPercentBp } from "@/lib/percent";
 import {
   addProduct,
   cartFigures,
+  cartTax,
   cartFromDraft,
   draftBody,
   emptyCart,
@@ -46,6 +48,7 @@ import {
   stockShortfalls,
   updateLine,
   type Cart,
+  type CartCharges,
   type CartCustomer,
   type CartLine,
   type CartProduct,
@@ -69,6 +72,12 @@ export type PosProps = {
   brands: Option[];
   products: Product[];
   canPrice: boolean;
+  /** D100: the business's taxes, default tax and rounding. */
+  charges: CartCharges;
+  /** Goods expiring within this many days are marked (Settings). */
+  expiryAlertDays: number;
+  /** The default printer of the register's location. */
+  printer: { paper: "80mm" | "a4"; autoPrint: boolean } | null;
   canDiscount: boolean;
   /** D91: may choose the lot of a line, with a reason. */
   canChooseLot: boolean;
@@ -109,7 +118,6 @@ const small =
 const label = "mb-1 block text-sm font-semibold";
 const card = "rounded-xl border border-line bg-white p-3 shadow-sm sm:p-4";
 const POST_TIMEOUT_MS = 20_000;
-const SOON_DAYS = 90;
 
 const newKey = () => crypto.randomUUID();
 const storageKey = (registerId: string) => `pharmiqo.pos.${registerId}`;
@@ -234,8 +242,11 @@ function Counter(props: PosProps) {
     cartRef.current = cart;
   }, [cart]);
 
-  const figures = useMemo(() => cartFigures(cart), [cart]);
+  const figures = useMemo(() => cartFigures(cart, props.charges), [cart, props.charges]);
   const shortfalls = useMemo(() => stockShortfalls(cart), [cart]);
+  const tax = cartTax(cart, props.charges);
+  const paper = props.printer?.paper ?? "80mm";
+  const autoPrint = props.printer?.autoPrint ?? false;
   const locked = phase.kind === "posting" || phase.kind === "unknown";
   const total = figures.totals?.total ?? null;
   const hasCart = cart.lines.length > 0;
@@ -580,6 +591,10 @@ function Counter(props: PosProps) {
           setPayment(null);
           setCart(emptyCart(props.walkIn));
           setPhase({ kind: "done", result });
+          if (autoPrint) {
+            printReceipt(result.id, paper);
+            setPrinting(result.invoiceNo);
+          }
           if (attempt.body.draftId) void countSuspended();
           return;
         }
@@ -608,6 +623,7 @@ function Counter(props: PosProps) {
               fields[`${line.key}.${field === "productId" ? "quantity" : field}`] ??= d.message;
             } else if (d.path.startsWith("payments")) inDialog ??= d.message;
             else if (d.path.startsWith("discount")) fields.discount ??= d.message;
+            else if (d.path.startsWith("shipping")) fields.shipping ??= d.message;
             else fields.general ??= d.message;
           }
         }
@@ -637,7 +653,15 @@ function Counter(props: PosProps) {
         setPhase({ kind: "unknown" });
       }
     },
-    [props.walkIn, props.register.id, reloadPanel, currentProducts, countSuspended],
+    [
+      props.walkIn,
+      props.register.id,
+      reloadPanel,
+      currentProducts,
+      countSuspended,
+      autoPrint,
+      paper,
+    ],
   );
 
   function finalize(rows: PaymentRow[], notes: { note: string; staffNote: string }) {
@@ -802,7 +826,7 @@ function Counter(props: PosProps) {
                 type="button"
                 id="pos-print-last"
                 onClick={() => {
-                  printReceipt(last.id, "80mm");
+                  printReceipt(last.id, paper);
                   setMessage({
                     tone: "info",
                     text: t("pos.printing", { invoice: last.invoiceNo }),
@@ -1163,7 +1187,7 @@ function Counter(props: PosProps) {
                     const short = shortfalls[l.key];
                     const soon =
                       l.product.nextExpiry !== null &&
-                      daysUntil(l.product.nextExpiry, props.today) <= SOON_DAYS;
+                      daysUntil(l.product.nextExpiry, props.today) <= props.expiryAlertDays;
                     const errors = ["quantity", "unit", "price", "discount", "lot"]
                       .map((f) => lineError(l, f))
                       .filter(Boolean);
@@ -1418,7 +1442,7 @@ function Counter(props: PosProps) {
             id="pos-totals"
             className="mt-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-t border-line pt-3 text-sm"
           >
-            <dl className="flex gap-6">
+            <dl className="flex flex-wrap gap-x-6 gap-y-2">
               <div>
                 <dt className="text-muted">{t("pos.items")}</dt>
                 <dd data-figure="items" className="font-semibold tabular-nums">
@@ -1439,8 +1463,78 @@ function Counter(props: PosProps) {
                   </dd>
                 </div>
               )}
+              {figures.totals &&
+                chargeRows({
+                  taxName: tax?.name ?? null,
+                  taxRateBp: tax?.rateBp ?? 0,
+                  ...figures.totals,
+                }).map(([key, name, value]) => (
+                  <div key={key}>
+                    <dt className="text-muted">{name}</dt>
+                    <dd data-figure={key} className="font-semibold tabular-nums">
+                      {value}
+                    </dd>
+                  </div>
+                ))}
             </dl>
             <div className="flex flex-wrap items-end gap-2">
+              {props.canPrice && props.charges.taxRates.length > 0 && (
+                <div>
+                  <label htmlFor={`${uid}-tax`} className={label}>
+                    {t("charges.tax")}
+                  </label>
+                  <select
+                    id={`${uid}-tax`}
+                    disabled={locked}
+                    value={tax?.id ?? ""}
+                    onChange={(e) => change({ ...cart, taxRateId: e.target.value || null })}
+                    className={`${small} w-36`}
+                  >
+                    <option value="">{t("charges.noTax")}</option>
+                    {props.charges.taxRates.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name} ({formatPercentBp(x.rateBp)}%)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label htmlFor={`${uid}-shipping`} className={label}>
+                  {t("charges.shipping")}
+                </label>
+                <input
+                  id={`${uid}-shipping`}
+                  aria-invalid={!!(figures.errors.shipping ?? serverErrors.shipping)}
+                  aria-describedby={
+                    (figures.errors.shipping ?? serverErrors.shipping)
+                      ? `${uid}-shipping-err`
+                      : undefined
+                  }
+                  inputMode="decimal"
+                  maxLength={12}
+                  placeholder="0.00"
+                  disabled={locked}
+                  value={cart.shipping ?? ""}
+                  onChange={(e) => change({ ...cart, shipping: e.target.value })}
+                  className={`${small} w-24 text-right tabular-nums`}
+                />
+              </div>
+              {(cart.shipping?.trim() || cart.shippingNote) && (
+                <div>
+                  <label htmlFor={`${uid}-shipping-note`} className={label}>
+                    {t("charges.shippingNote")}
+                  </label>
+                  <input
+                    id={`${uid}-shipping-note`}
+                    maxLength={200}
+                    disabled={locked}
+                    value={cart.shippingNote ?? ""}
+                    onChange={(e) => change({ ...cart, shippingNote: e.target.value })}
+                    className={`${small} w-44`}
+                  />
+                </div>
+              )}
               {props.canDiscount ? (
                 <fieldset className="flex items-end gap-1">
                   <legend className="mb-1 text-sm font-semibold">{t("pos.discount")}</legend>
@@ -1508,6 +1602,15 @@ function Counter(props: PosProps) {
           {(figures.errors.discount ?? serverErrors.discount) && (
             <p role="alert" className="mt-1 text-right text-xs text-danger">
               {figures.errors.discount ?? serverErrors.discount}
+            </p>
+          )}
+          {(figures.errors.shipping ?? serverErrors.shipping) && (
+            <p
+              id={`${uid}-shipping-err`}
+              role="alert"
+              className="mt-1 text-right text-xs text-danger"
+            >
+              {t("charges.shipping")}: {figures.errors.shipping ?? serverErrors.shipping}
             </p>
           )}
         </section>
@@ -1734,7 +1837,7 @@ function Counter(props: PosProps) {
           }}
           onOpen={(id) => void openDraft(id)}
           onPrintSale={(id, invoiceNo) => {
-            printReceipt(id, "80mm");
+            printReceipt(id, paper);
             setMessage({ tone: "info", text: t("pos.printing", { invoice: invoiceNo }) });
           }}
           onPrintQuotation={(id, refNo) => {

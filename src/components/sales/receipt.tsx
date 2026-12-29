@@ -1,17 +1,29 @@
+import { chargeRows } from "@/components/sales/charge-rows";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/dates";
 import { t } from "@/lib/i18n";
 import { formatTaka } from "@/lib/money";
 import { formatPercentBp } from "@/lib/percent";
-import { takaInWords } from "@/lib/words";
+import type { Paper, ReceiptSetup } from "@/lib/receipt-layout";
+import { amountInWords } from "@/lib/words";
 import type { SaleView } from "@/server/domain/sales";
-
-export type Paper = "80mm" | "a4";
 
 /**
  * The customer's receipt (D73, S24). Built from the stored sale only, so printing it again is
- * always the same receipt and never touches the sale.
+ * always the same sale and never touches it; the layout and the details of the business around it
+ * come from Settings.
  */
-export function Receipt({ sale: s, paper }: { sale: SaleView; paper: Paper }) {
+export function Receipt({
+  sale: s,
+  paper,
+  setup: { layout, business },
+}: {
+  sale: SaleView;
+  paper: Paper;
+  setup: Pick<ReceiptSetup, "layout" | "business">;
+}) {
+  const address = s.branchAddress ?? business.address;
+  const phone = s.branchPhone ?? business.phone;
+  const web = [business.email, business.website].filter(Boolean).join(" · ");
   const thermal = paper === "80mm";
   const rule = "my-2 border-t border-dashed border-black";
   const row = "flex items-baseline justify-between gap-3";
@@ -47,7 +59,7 @@ export function Receipt({ sale: s, paper }: { sale: SaleView; paper: Paper }) {
         <p className={`font-bold ${thermal ? "text-[15px]" : "text-xl"}`} data-receipt="business">
           {s.organizationName}
         </p>
-        {s.organizationNameBn && (
+        {layout.showBangla && s.organizationNameBn && (
           <p
             lang="bn"
             className={`font-semibold ${thermal ? "text-[14px]" : "text-lg"}`}
@@ -58,17 +70,33 @@ export function Receipt({ sale: s, paper }: { sale: SaleView; paper: Paper }) {
         )}
         <p data-receipt="branch">
           {s.branchName}
-          {s.branchNameBn ? (
+          {layout.showBangla && s.branchNameBn ? (
             <>
               {" · "}
               <span lang="bn">{s.branchNameBn}</span>
             </>
           ) : null}
         </p>
-        {s.branchAddress && <p>{s.branchAddress}</p>}
-        {s.branchPhone && (
+        {address && <p>{address}</p>}
+        {phone && (
           <p>
-            {t("sales.receipt.phone")}: {s.branchPhone}
+            {t("sales.receipt.phone")}: {phone}
+          </p>
+        )}
+        {web && <p className="break-words">{web}</p>}
+        {layout.showTaxNumber && business.taxNumber && (
+          <p data-receipt="taxNumber">
+            {t("sales.receipt.taxNumber")}: {business.taxNumber}
+          </p>
+        )}
+        {layout.showLicense && business.licenseNo && (
+          <p data-receipt="license">
+            {t("sales.receipt.license")}: {business.licenseNo}
+          </p>
+        )}
+        {layout.headerText && (
+          <p className="mt-1 break-words whitespace-pre-line" data-receipt="header">
+            {layout.headerText}
           </p>
         )}
       </header>
@@ -90,16 +118,18 @@ export function Receipt({ sale: s, paper }: { sale: SaleView; paper: Paper }) {
             {s.customerName}
           </dd>
         </div>
-        {s.customerMobile && (
+        {layout.showCustomerMobile && s.customerMobile && (
           <div className={row}>
             <dt>{t("sales.receipt.mobile")}</dt>
             <dd>{s.customerMobile}</dd>
           </div>
         )}
-        <div className={row}>
-          <dt>{t("sales.receipt.servedBy")}</dt>
-          <dd className="text-right">{s.soldByName}</dd>
-        </div>
+        {layout.showSeller && (
+          <div className={row}>
+            <dt>{t("sales.receipt.servedBy")}</dt>
+            <dd className="text-right">{s.soldByName}</dd>
+          </div>
+        )}
       </dl>
       <div className={rule} />
       <div className={`${row} font-bold`} aria-hidden>
@@ -140,7 +170,7 @@ export function Receipt({ sale: s, paper }: { sale: SaleView; paper: Paper }) {
                   <span className="tabular-nums">- {formatTaka(l.discountAmount)}</span>
                 </div>
               )}
-              {l.lots.map((a) => (
+              {(layout.showLots ? l.lots : []).map((a) => (
                 <p key={a.batchId} className="text-[0.9em]" data-receipt="lot">
                   {a.expiryDate
                     ? t("sales.receipt.lot", {
@@ -178,6 +208,14 @@ export function Receipt({ sale: s, paper }: { sale: SaleView; paper: Paper }) {
             </dd>
           </div>
         )}
+        {chargeRows(s).map(([key, name, value]) => (
+          <div key={key} className={row}>
+            <dt>{name}</dt>
+            <dd className="tabular-nums" data-figure={key}>
+              {value}
+            </dd>
+          </div>
+        ))}
         <div className={`${row} font-bold ${thermal ? "text-[14px]" : "text-base"}`}>
           <dt>{t("sales.receipt.total")}</dt>
           <dd className="tabular-nums" data-figure="total">
@@ -209,9 +247,11 @@ export function Receipt({ sale: s, paper }: { sale: SaleView; paper: Paper }) {
           </div>
         )}
       </dl>
-      <p className="mt-2 italic" data-receipt="words">
-        {t("sales.receipt.inWords", { words: takaInWords(s.total) })}
-      </p>
+      {layout.showWords && (
+        <p className="mt-2 italic" data-receipt="words">
+          {t("sales.receipt.inWords", { words: amountInWords(s.total) })}
+        </p>
+      )}
       {s.note && (
         <p className="mt-1 break-words" data-receipt="note">
           {t("sales.receipt.note", { note: s.note })}
@@ -219,7 +259,9 @@ export function Receipt({ sale: s, paper }: { sale: SaleView; paper: Paper }) {
       )}
       <div className={rule} />
       <footer className="text-center">
-        <p>{t("sales.receipt.thanks")}</p>
+        <p className="break-words whitespace-pre-line" data-receipt="footer">
+          {layout.footerText ?? t("sales.receipt.thanks")}
+        </p>
         <p className="mt-1 text-[0.85em]">{t("app.attribution")}</p>
       </footer>
     </article>

@@ -44,6 +44,7 @@ import {
   unit,
   user,
 } from "@/server/db/schema";
+import { purchaseCharges, type ChargeSnapshot, chargeOptions } from "@/server/domain/charges";
 import { DomainError } from "@/server/domain/errors";
 import { productHits } from "@/server/domain/products";
 import { idempotent, postStock, type Tx } from "@/server/domain/stock";
@@ -148,6 +149,13 @@ export type Purchase = PurchaseRow & {
   discountType: DiscountType;
   /** Poisha when fixed, basis points when percent. */
   discountValue: number;
+  taxRateId: string | null;
+  taxName: string | null;
+  taxRateBp: number;
+  taxAmount: number;
+  shippingAmount: number;
+  shippingNote: string | null;
+  roundOff: number;
   note: string | null;
   receivedAt: string | null;
   lines: PurchaseLineView[];
@@ -303,6 +311,13 @@ async function load(ctx: StaffContext, id: string): Promise<Purchase> {
       supplierAddress: contact.address,
       discountType: purchase.discountType,
       discountValue: purchase.discountValue,
+      taxRateId: purchase.taxRateId,
+      taxName: purchase.taxName,
+      taxRateBp: purchase.taxRateBp,
+      taxAmount: purchase.taxAmount,
+      shippingAmount: purchase.shippingAmount,
+      shippingNote: purchase.shippingNote,
+      roundOff: purchase.roundOff,
       note: purchase.note,
       receivedAt: purchase.receivedAt,
     })
@@ -394,6 +409,7 @@ export async function purchaseFormOptions(ctx: StaffContext) {
   return {
     branches: ctx.branches.map((b) => ({ id: b.id, name: b.name })),
     suppliers: await suppliers(ctx, true),
+    taxRates: (await chargeOptions(getDb(), ctx.organization.id)).taxRates,
   };
 }
 
@@ -515,7 +531,7 @@ async function resolve(
   tx: Tx,
   ctx: StaffContext,
   input: PurchaseInput,
-): Promise<{ lines: ResolvedLine[]; totals: PurchaseTotals }> {
+): Promise<{ lines: ResolvedLine[]; totals: PurchaseTotals; charges: ChargeSnapshot }> {
   const org = ctx.organization.id;
   const issues: Issue[] = [];
   if (!ctx.branches.some((b) => b.id === input.branchId)) {
@@ -594,14 +610,17 @@ async function resolve(
     });
   });
   if (issues.length) throw invalid(issues);
+  const { charges, snapshot } = await purchaseCharges(tx, org, input);
   try {
-    return { lines, totals: purchaseTotals(lines, input.discount) };
+    return { lines, totals: purchaseTotals(lines, input.discount, charges), charges: snapshot };
   } catch (err) {
     if (!(err instanceof RangeError)) throw err;
     throw invalid([
       /discount/i.test(err.message)
         ? { path: "discount.value", message: "Discount cannot be more than the subtotal" }
-        : { path: "lines", message: "The purchase total is too large" },
+        : /round off/i.test(err.message)
+          ? { path: "roundOff", message: "Round off cannot be more than the total" }
+          : { path: "lines", message: "The purchase total is too large" },
     ]);
   }
 }
@@ -634,7 +653,14 @@ async function nextReference(tx: Tx, org: string): Promise<string> {
   throw new Error("No free purchase reference found");
 }
 
-function header(input: PurchaseInput, totals: PurchaseTotals) {
+/** The charges of a saved purchase, so that its figures come out exactly as saved. */
+export const storedCharges = (p: {
+  taxRateBp: number;
+  shippingAmount: number;
+  roundOff: number;
+}) => ({ taxRateBp: p.taxRateBp, shippingAmount: p.shippingAmount, roundOff: p.roundOff });
+
+function header(input: PurchaseInput, totals: PurchaseTotals, charges: ChargeSnapshot) {
   return {
     branchId: input.branchId,
     supplierId: input.supplierId,
@@ -645,6 +671,10 @@ function header(input: PurchaseInput, totals: PurchaseTotals) {
     discountValue: input.discount.value,
     subtotal: totals.subtotal,
     discountAmount: totals.discountAmount,
+    ...charges,
+    taxAmount: totals.taxAmount,
+    shippingAmount: totals.shippingAmount,
+    roundOff: totals.roundOff,
     total: totals.total,
     note: input.note,
   };
@@ -781,7 +811,7 @@ export async function createPurchase(
   try {
     return await getDb().transaction((tx) =>
       idempotent(tx, ctx, "purchase", key, input, async () => {
-        const { lines, totals } = await resolve(tx, ctx, input);
+        const { lines, totals, charges } = await resolve(tx, ctx, input);
         const referenceNo = input.referenceNo ?? (await nextReference(tx, org));
         const [p] = await tx
           .insert(purchase)
@@ -789,7 +819,7 @@ export async function createPurchase(
             organizationId: org,
             referenceNo,
             createdBy: ctx.user.id,
-            ...header(input, totals),
+            ...header(input, totals, charges),
           })
           .returning({ id: purchase.id });
         if (!p) throw new Error("Purchase insert failed");
@@ -856,13 +886,13 @@ export async function updatePurchase(
       const current = await lock(tx, ctx, id);
       if (current.status === "received") throw received();
       if (!sameInstant(current.updatedAt, input.expectedUpdatedAt)) throw stale();
-      const { lines, totals } = await resolve(tx, ctx, input);
+      const { lines, totals, charges } = await resolve(tx, ctx, input);
       const referenceNo = input.referenceNo ?? current.referenceNo;
       await tx.delete(purchaseLine).where(eq(purchaseLine.purchaseId, id));
       const lineIds = await insertLines(tx, org, id, lines, totals);
       await tx
         .update(purchase)
-        .set({ referenceNo, ...header(input, totals) })
+        .set({ referenceNo, ...header(input, totals, charges) })
         .where(eq(purchase.id, id));
       await tx.insert(auditEvent).values({
         organizationId: org,
@@ -971,7 +1001,11 @@ export async function receivePurchase(
       }
     }
     // The stored discount, spread exactly as when the purchase was saved.
-    const totals = purchaseTotals(stored, { type: "fixed", value: current.discountAmount });
+    const totals = purchaseTotals(
+      stored,
+      { type: "fixed", value: current.discountAmount },
+      storedCharges(current),
+    );
     await receive(tx, ctx, current, stored, totals);
   });
   return load(ctx, id);
