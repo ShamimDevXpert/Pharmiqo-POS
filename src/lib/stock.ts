@@ -2,7 +2,7 @@ import { isValidIsoDate } from "@/lib/dates";
 
 export const MAX_OPENING_LINES = 20;
 export const MAX_LINE_QUANTITY = 1_000_000;
-/** A batch that expires within this many days is flagged "expires soon". */
+/** A batch that expires within this many days is flagged "expires soon"; set in Settings. */
 export const EXPIRY_SOON_DAYS = 90;
 
 /**
@@ -39,10 +39,14 @@ export type ExpiryState = "none" | "expired" | "soon" | "ok";
  * State of an expiry date on business day `today` (both ISO dates). Q4 / D62: a batch is expired
  * from the morning of its expiry date, the same cutoff a sale uses (`isSellable`).
  */
-export function expiryState(expiryDate: string | null, today: string): ExpiryState {
+export function expiryState(
+  expiryDate: string | null,
+  today: string,
+  soonDays: number = EXPIRY_SOON_DAYS,
+): ExpiryState {
   if (expiryDate === null) return "none";
   if (expiryDate <= today) return "expired";
   const days =
     (Date.parse(`${expiryDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000;
-  return days <= EXPIRY_SOON_DAYS ? "soon" : "ok";
+  return days <= soonDays ? "soon" : "ok";
 }

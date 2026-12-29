@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BARCODE_TYPES, barcodeProblem, needsTypedSku, PRODUCT_CODE_RE } from "@/lib/barcode";
 import { parseTaka } from "@/lib/money";
+import { customFieldsInput } from "@/lib/validation/custom-fields";
 
 export const MAX_PACKS = 5;
 export const MAX_BARCODES = 10;
@@ -91,6 +92,7 @@ const ProductFields = z.object({
     .transform((v, ctx) => price(v, ctx, 1, "Enter an amount above 0, at most 2 decimals")),
   rackLocation: optionalText(60),
   description: optionalText(1000),
+  customFields: customFieldsInput,
   packs: z
     .array(PackInput)
     .max(MAX_PACKS, `At most ${MAX_PACKS} pack sizes`)

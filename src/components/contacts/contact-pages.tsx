@@ -11,6 +11,7 @@ import { t, type MessageKey } from "@/lib/i18n";
 import { formatTaka } from "@/lib/money";
 import type { ContactSide } from "@/lib/validation/contacts";
 import type { StaffContext } from "@/server/auth/context";
+import { extraFields } from "@/server/domain/settings";
 import { requireStaff } from "@/server/auth/page-guard";
 import { customerGroupOptions, getContact, type Contact } from "@/server/domain/contacts";
 import { DomainError } from "@/server/domain/errors";
@@ -67,6 +68,7 @@ export async function NewContactPage({ side }: { side: ContactSide }) {
   const types = allowedTypes(ctx);
   if (!types.includes(side)) return <Forbidden />;
   const groups = ctx.permissions.has("customers.manage") ? await customerGroupOptions(ctx) : [];
+  const extra = await extraFields(ctx.organization.id, "contact");
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <Back side={side} />
@@ -76,6 +78,7 @@ export async function NewContactPage({ side }: { side: ContactSide }) {
         side={side}
         allowedTypes={types}
         groups={groups}
+        extra={extra}
         initial={{
           type: side,
           kind: side === "supplier" ? "business" : "individual",
@@ -105,6 +108,7 @@ export async function EditContactPage({ side, id }: { side: ContactSide; id: str
   const c = await loadForSide(ctx, side, id);
   if (!canManage(ctx, c.type) || c.isDefault) return <Forbidden />;
   const groups = await customerGroupOptions(ctx);
+  const extra = await extraFields(ctx.organization.id, "contact");
   // The current type stays selectable even if the user could not create it from scratch.
   const types = allowedTypes(ctx);
   return (
@@ -120,6 +124,8 @@ export async function EditContactPage({ side, id }: { side: ContactSide; id: str
         expectedUpdatedAt={c.updatedAt}
         allowedTypes={types.includes(c.type) ? types : [c.type, ...types]}
         groups={groups}
+        extra={extra}
+        customFields={c.customFields}
         initial={{
           type: c.type,
           kind: c.kind,
@@ -183,6 +189,7 @@ export async function ViewContactPage(props: { side: ContactSide; id: string; sa
     ],
     ["contacts.col.added", addedOn(c.createdAt)],
   ];
+  const extra = await extraFields(ctx.organization.id, "contact");
   const owed =
     side === "supplier" && ctx.permissions.has("purchases.view")
       ? await supplierDue(ctx, c.id)
@@ -223,6 +230,16 @@ export async function ViewContactPage(props: { side: ContactSide; id: string; sa
             <div key={k} className="min-w-0">
               <dt className="text-xs font-semibold tracking-wide text-muted uppercase">{t(k)}</dt>
               <dd className="mt-0.5 text-sm break-words text-ink">{val || "—"}</dd>
+            </div>
+          ))}
+          {extra.map((f) => (
+            <div key={f.key} className="min-w-0">
+              <dt className="text-xs font-semibold tracking-wide text-muted uppercase">
+                {f.label}
+              </dt>
+              <dd className="mt-0.5 text-sm break-words text-ink">
+                {c.customFields[f.key] || "—"}
+              </dd>
             </div>
           ))}
         </dl>

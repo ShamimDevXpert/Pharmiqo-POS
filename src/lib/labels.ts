@@ -84,6 +84,51 @@ export const LABEL_LAYOUTS: Record<LabelLayoutId, LabelLayout> = {
 };
 export const DEFAULT_LABEL_LAYOUT: LabelLayoutId = "roll-38x25";
 
+/** A sticker the business defined itself in Settings. */
+export type LabelStock = { id: string; name: string; layout: LabelLayout };
+/** The business's own stickers and the one a new request starts with. */
+export type LabelSetup = { own: LabelStock[]; preset: string };
+export const BUILT_IN_SETUP: LabelSetup = { own: [], preset: DEFAULT_LABEL_LAYOUT };
+
+/** Stored sizes are tenths of a millimetre; text follows the size of the sticker. */
+export function customLabelLayout(r: {
+  kind: "roll" | "sheet";
+  labelW: number;
+  labelH: number;
+  cols: number;
+  rows: number;
+  marginTop: number;
+  marginLeft: number;
+  gapX: number;
+  gapY: number;
+}): LabelLayout {
+  const w = r.labelW / 10;
+  const h = r.labelH / 10;
+  const scale = Math.round(Math.min(2, Math.max(0.5, Math.min(w / 38, h / 25))) * 100) / 100;
+  if (r.kind === "roll") return roll(w, h, scale);
+  return {
+    ...A4,
+    cols: r.cols,
+    rows: r.rows,
+    labelW: w,
+    labelH: h,
+    marginTop: r.marginTop / 10,
+    marginLeft: r.marginLeft / 10,
+    gapX: r.gapX / 10,
+    gapY: r.gapY / 10,
+    scale,
+  };
+}
+
+const isBuiltIn = (id: string): id is LabelLayoutId =>
+  (LABEL_LAYOUT_IDS as readonly string[]).includes(id);
+
+/** The sticker with this id, or null when it was deleted (or never existed). */
+export function findLabelLayout(id: string, own: LabelStock[]): LabelLayout | null {
+  if (isBuiltIn(id)) return LABEL_LAYOUTS[id];
+  return own.find((s) => s.id === id)?.layout ?? null;
+}
+
 export const LABEL_FIELDS = ["name", "price", "business", "sku", "expiry", "lot"] as const;
 export type LabelField = (typeof LABEL_FIELDS)[number];
 /** Expiry and lot print only on rows that carry a batch (D54). */
@@ -125,7 +170,8 @@ export type LabelItem = {
 
 export type LabelRequest = {
   items: LabelItem[];
-  layout: LabelLayoutId;
+  /** A built-in sticker or the id of one of the business's own. */
+  layout: string;
   fields: LabelField[];
   /** First sticker to print on, for a partly used sheet (1 = top left). Always 1 on rolls. */
   start: number;
@@ -137,14 +183,17 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
  * Read a label request from URL parameters. Never throws: anything unusable is dropped or
  * clamped, and `problems` says what was changed so the page can tell the user.
  */
-export function parseLabelRequest(params: Record<string, string | undefined>): {
+export function parseLabelRequest(
+  params: Record<string, string | undefined>,
+  setup: LabelSetup = BUILT_IN_SETUP,
+): {
   request: LabelRequest;
   problems: ("items" | "quantity" | "tooManyProducts" | "tooManyLabels")[];
 } {
   const problems = new Set<"items" | "quantity" | "tooManyProducts" | "tooManyLabels">();
-  const layout = (LABEL_LAYOUT_IDS as readonly string[]).includes(params.layout ?? "")
-    ? (params.layout as LabelLayoutId)
-    : DEFAULT_LABEL_LAYOUT;
+  const preset = findLabelLayout(setup.preset, setup.own) ? setup.preset : DEFAULT_LABEL_LAYOUT;
+  const layout =
+    params.layout && findLabelLayout(params.layout, setup.own) ? params.layout : preset;
   const fields =
     params.show === undefined
       ? [...DEFAULT_LABEL_FIELDS]
@@ -191,21 +240,21 @@ export function parseLabelRequest(params: Record<string, string | undefined>): {
     total += quantity;
   }
 
-  const l = LABEL_LAYOUTS[layout];
+  const l = findLabelLayout(layout, setup.own) ?? LABEL_LAYOUTS[DEFAULT_LABEL_LAYOUT];
   const startRaw = /^\d{1,3}$/.test(params.start ?? "") ? Number(params.start) : 1;
   const start = l.kind === "sheet" ? Math.min(Math.max(startRaw, 1), perPage(l)) : 1;
   return { request: { items, layout, fields, start }, problems: [...problems] };
 }
 
 /** The same request as a query string (inverse of `parseLabelRequest`). */
-export function labelRequestQuery(r: LabelRequest): string {
+export function labelRequestQuery(r: LabelRequest, preset: string = DEFAULT_LABEL_LAYOUT): string {
   const p = new URLSearchParams();
   if (r.items.length)
     p.set(
       "items",
       r.items.map((i) => `${i.id}:${i.quantity}${i.batchId ? `:${i.batchId}` : ""}`).join(","),
     );
-  if (r.layout !== DEFAULT_LABEL_LAYOUT) p.set("layout", r.layout);
+  if (r.layout !== preset) p.set("layout", r.layout);
   const fields = LABEL_FIELDS.filter((f) => r.fields.includes(f));
   if (fields.join() !== [...DEFAULT_LABEL_FIELDS].join()) p.set("show", fields.join(","));
   if (r.start > 1) p.set("start", String(r.start));

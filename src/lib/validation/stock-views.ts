@@ -42,10 +42,20 @@ export const StockReportQuery = z.object({
 });
 export type StockReportQuery = z.infer<typeof StockReportQuery>;
 
-export const EXPIRY_VIEWS = ["all", "attention", "expired", "d30", "d60", "d90", "none"] as const;
+export const EXPIRY_VIEWS = [
+  "all",
+  "attention",
+  "expired",
+  "soon",
+  "d30",
+  "d60",
+  "d90",
+  "none",
+] as const;
 /**
- * D52. `d30` = not expired and expiring within 30 days, and so on; `attention` = expired or
- * expiring within the "expires soon" window (what the dashboard alert counts).
+ * D52. `d30` = not expired and expiring within 30 days, and so on; `soon` = not
+ * expired and expiring within the alert days of Settings; `attention` = that or expired (what the
+ * dashboard alert counts).
  */
 export const StockExpiryQuery = z.object({
   ...paging,

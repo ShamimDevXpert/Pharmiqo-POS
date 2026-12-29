@@ -11,6 +11,7 @@ import { formatTaka } from "@/lib/money";
 import { formatPercentBp } from "@/lib/percent";
 import { marginBp, productLabel } from "@/lib/products";
 import type { StaffContext } from "@/server/auth/context";
+import { extraFields } from "@/server/domain/settings";
 import { requireStaff } from "@/server/auth/page-guard";
 import { DomainError } from "@/server/domain/errors";
 import {
@@ -64,7 +65,10 @@ const EMPTY: ProductFormValues = {
 export async function NewProductPage() {
   const ctx = await requireStaff();
   if (!ctx.permissions.has("catalog.manage")) return <Forbidden />;
-  const options = await productFormOptions(ctx);
+  const [options, extra] = await Promise.all([
+    productFormOptions(ctx),
+    extraFields(ctx.organization.id, "product"),
+  ]);
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <Back />
@@ -77,7 +81,7 @@ export async function NewProductPage() {
           </Link>
         </p>
       ) : (
-        <ProductForm mode="create" {...options} initial={EMPTY} />
+        <ProductForm mode="create" {...options} extra={extra} initial={EMPTY} />
       )}
     </div>
   );
@@ -86,7 +90,11 @@ export async function NewProductPage() {
 export async function EditProductPage({ id }: { id: string }) {
   const ctx = await requireStaff();
   if (!ctx.permissions.has("catalog.manage")) return <Forbidden />;
-  const [p, options] = await Promise.all([loadProduct(ctx, id), productFormOptions(ctx)]);
+  const [p, options, extra] = await Promise.all([
+    loadProduct(ctx, id),
+    productFormOptions(ctx),
+    extraFields(ctx.organization.id, "product"),
+  ]);
   const money = (v: number | null) => (v === null ? "" : formatTaka(v, { symbol: false }));
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
@@ -99,6 +107,8 @@ export async function EditProductPage({ id }: { id: string }) {
         id={p.id}
         expectedUpdatedAt={p.updatedAt}
         {...options}
+        extra={extra}
+        customFields={p.customFields}
         initial={{
           name: p.name,
           genericName: p.genericName ?? "",
@@ -125,6 +135,7 @@ export async function ViewProductPage(props: { id: string; saved?: string }) {
   const ctx = await requireStaff();
   if (!canViewProducts(ctx)) return <Forbidden />;
   const p = await loadProduct(ctx, props.id);
+  const extra = await extraFields(ctx.organization.id, "product");
   const margin = marginBp(p.purchasePrice, p.sellingPrice);
   const per = ` / ${p.unitShortName}`;
   const rows: [MessageKey, React.ReactNode][] = [
@@ -215,6 +226,16 @@ export async function ViewProductPage(props: { id: string; saved?: string }) {
               <dt className="text-xs font-semibold tracking-wide text-muted uppercase">{t(k)}</dt>
               <dd className="mt-0.5 text-sm break-words whitespace-pre-line text-ink">
                 {val || "—"}
+              </dd>
+            </div>
+          ))}
+          {extra.map((f) => (
+            <div key={f.key} className="min-w-0">
+              <dt className="text-xs font-semibold tracking-wide text-muted uppercase">
+                {f.label}
+              </dt>
+              <dd className="mt-0.5 text-sm break-words text-ink">
+                {p.customFields[f.key] || "—"}
               </dd>
             </div>
           ))}

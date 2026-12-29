@@ -560,7 +560,7 @@ test.describe("the POS screen (M05.03)", () => {
     await dialog.getByRole("button", { name: "Finalize payment" }).click();
     // Nothing is sold at a total the cashier did not see: back to the cart, at the new price.
     await expect(page.locator("#pos-refusal")).toContainText(
-      "The sale was not saved. The total is now ৳48.00, not ৳40.00: a price has changed.",
+      "The sale was not saved. The total is now ৳48.00, not ৳40.00: a price, the tax or the rounding has changed.",
     );
     await expect(dialog).toHaveCount(0);
     await expect(page.locator("#pos-payable")).toHaveText("৳48.00");

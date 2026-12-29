@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { Forbidden } from "@/components/forbidden";
+import { chargeRows } from "@/components/sales/charge-rows";
 import { ReceiptAutoPrint } from "@/components/sales/receipt-print";
 import { PrintButton } from "@/components/ui/print-button";
 import { formatDisplayDateTime } from "@/lib/dates";
 import { t } from "@/lib/i18n";
 import { formatTaka } from "@/lib/money";
 import { formatPercentBp } from "@/lib/percent";
-import { takaInWords } from "@/lib/words";
+import { amountInWords } from "@/lib/words";
 import { requireStaff } from "@/server/auth/page-guard";
 import { DomainError } from "@/server/domain/errors";
 import { getDraft, type SaleDraftView } from "@/server/domain/sale-drafts";
@@ -43,6 +44,10 @@ async function load(id: string): Promise<SaleDraftView | "forbidden" | null> {
 const gross = (d: SaleDraftView) =>
   d.lines.reduce((a, l) => a + l.quantity * l.packQuantity * l.price, 0);
 
+/** Every discount together: what the goods lost before tax, shipping and rounding were added. */
+const discountsOf = (d: SaleDraftView) =>
+  gross(d) - (d.total - d.taxAmount - d.shippingAmount - d.roundOff);
+
 /** D81: a saved cart, read-only, with what it can still become. */
 export async function DraftViewPage(props: { id: string }) {
   const d = await load(props.id);
@@ -50,7 +55,7 @@ export async function DraftViewPage(props: { id: string }) {
   if (!d) return <NotFound />;
   const ctx = await requireStaff();
   const kind = t(`drafts.kind.${d.kind}`);
-  const discounts = gross(d) - d.total;
+  const discounts = discountsOf(d);
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -215,6 +220,14 @@ export async function DraftViewPage(props: { id: string }) {
               </dd>
             </div>
           )}
+          {chargeRows(d).map(([key, name, value]) => (
+            <div key={key} className="flex justify-between gap-3">
+              <dt className="text-muted">{name}</dt>
+              <dd className="tabular-nums" data-figure={key}>
+                {value}
+              </dd>
+            </div>
+          ))}
           <div className="flex justify-between gap-3 font-bold">
             <dt>{t("sales.total")}</dt>
             <dd className="tabular-nums" data-figure="total">
@@ -238,7 +251,7 @@ export async function QuotationPrintPage(props: { id: string; paper: Paper; auto
   const thermal = props.paper === "80mm";
   const rule = "my-2 border-t border-dashed border-black";
   const row = "flex items-baseline justify-between gap-3";
-  const discounts = gross(d) - d.total;
+  const discounts = discountsOf(d);
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <style>{`
@@ -407,6 +420,14 @@ export async function QuotationPrintPage(props: { id: string; paper: Paper; auto
                   </dd>
                 </div>
               )}
+              {chargeRows(d).map(([key, name, value]) => (
+                <div key={key} className={row}>
+                  <dt>{name}</dt>
+                  <dd className="tabular-nums" data-figure={key}>
+                    {value}
+                  </dd>
+                </div>
+              ))}
               <div className={`${row} font-bold ${thermal ? "text-[14px]" : "text-base"}`}>
                 <dt>{t("sales.receipt.total")}</dt>
                 <dd className="tabular-nums" data-figure="total">
@@ -415,7 +436,7 @@ export async function QuotationPrintPage(props: { id: string; paper: Paper; auto
               </div>
             </dl>
             <p className="mt-2 italic">
-              {t("sales.receipt.inWords", { words: takaInWords(d.total) })}
+              {t("sales.receipt.inWords", { words: amountInWords(d.total) })}
             </p>
             {d.note && (
               <p className="mt-1 break-words">{t("sales.receipt.note", { note: d.note })}</p>

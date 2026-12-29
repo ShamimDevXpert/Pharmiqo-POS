@@ -141,6 +141,13 @@
       "when": 1797359356556,
       "tag": "0019_sale_returns",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798518613130,
+      "tag": "0020_settings_and_charges",
+      "breakpoints": true
     }
   ]
 }

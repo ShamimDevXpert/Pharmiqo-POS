@@ -2,6 +2,8 @@ import "server-only";
 import { and, asc, count, desc, eq, ilike, inArray, ne, sql } from "drizzle-orm";
 import type { RoleInput, RoleListQuery, UpdateRoleInput } from "@/lib/validation/roles";
 import type { StaffContext } from "@/server/auth/context";
+import { currentLocale } from "@/lib/i18n/locale";
+import { PERMISSION_GROUPS_BN, PERMISSIONS_BN } from "@/lib/i18n/permissions-bn";
 import {
   ALL_PERMISSIONS,
   isPermission,
@@ -29,14 +31,18 @@ export function permissionGroups(): {
   group: string;
   items: { key: Permission; label: string }[];
 }[] {
+  const bangla = currentLocale() === "bn";
   const groups = new Map<string, { key: Permission; label: string }[]>();
   for (const key of ALL_PERMISSIONS.filter(isReady)) {
     const def = PERMISSIONS[key];
     const list = groups.get(def.group) ?? [];
-    list.push({ key, label: def.label });
+    list.push({ key, label: bangla ? PERMISSIONS_BN[key] : def.label });
     groups.set(def.group, list);
   }
-  return [...groups].map(([group, items]) => ({ group, items }));
+  return [...groups].map(([group, items]) => ({
+    group: bangla ? (PERMISSION_GROUPS_BN[group] ?? group) : group,
+    items,
+  }));
 }
 
 function escapeLike(s: string): string {

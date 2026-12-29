@@ -8,6 +8,7 @@ import { DEFAULT_LABEL_FIELDS, DEFAULT_LABEL_LAYOUT, labelRequestQuery } from "@
 import { canViewProducts } from "@/server/domain/products";
 import { ReceiveButton } from "@/components/purchases/receive-button";
 import { ReturnStatusBadge } from "@/components/purchases/return-pages";
+import { chargeRows } from "@/components/sales/charge-rows";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { PrintButton } from "@/components/ui/print-button";
 import { payTermText } from "@/lib/contacts";
@@ -69,6 +70,10 @@ export async function NewPurchasePage() {
     payTermUnit: "",
     discountType: "none",
     discountValue: "",
+    taxRateId: "",
+    shippingAmount: "",
+    shippingNote: "",
+    roundOff: "",
     note: "",
     paymentAmount: "",
     paymentMethod: "cash",
@@ -133,6 +138,11 @@ export async function EditPurchasePage({ id }: { id: string }) {
         : p.discountType === "percent"
           ? formatPercentBp(p.discountValue)
           : "",
+    // A tax taken out of use since has to be chosen again.
+    taxRateId: options.taxRates.some((x) => x.id === p.taxRateId) ? p.taxRateId! : "",
+    shippingAmount: p.shippingAmount ? plain(p.shippingAmount) : "",
+    shippingNote: p.shippingNote ?? "",
+    roundOff: p.roundOff ? plain(p.roundOff) : "",
     note: p.note ?? "",
     paymentAmount: "",
     paymentMethod: "cash",
@@ -165,6 +175,7 @@ export async function EditPurchasePage({ id }: { id: string }) {
         expectedUpdatedAt={p.updatedAt}
         branches={options.branches}
         suppliers={suppliers}
+        taxRates={options.taxRates}
         canPay={canPaySuppliers(ctx)}
         initial={initial}
       />
@@ -441,6 +452,14 @@ export async function ViewPurchasePage(props: { id: string; saved?: string }) {
           <dd data-total="discount" className="text-right">
             {formatTaka(p.discountAmount)}
           </dd>
+          {chargeRows(p).map(([key, name, value]) => (
+            <div key={key} className="contents">
+              <dt className="text-muted">{name}</dt>
+              <dd data-total={key} className="text-right">
+                {value}
+              </dd>
+            </div>
+          ))}
           <dt className="border-t border-line pt-1.5 text-base font-semibold text-navy">
             {t("purchases.total")}
           </dt>

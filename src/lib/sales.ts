@@ -1,4 +1,5 @@
 /** Sales (D58–D65): the arithmetic of a sale, shared by the API, the POS and the tests. */
+import { chargeFigures, NO_CHARGES, type Charges } from "@/lib/charges";
 import { percentOf, type Poisha } from "@/lib/money";
 import type { PaymentMethod } from "@/lib/payments";
 import type { Discount } from "@/lib/purchases";
@@ -54,6 +55,10 @@ export type SaleTotals = {
   /** Sum of the lines after their discounts. */
   subtotal: Poisha;
   discountAmount: Poisha;
+  /** D100: on the goods after every discount. */
+  taxAmount: Poisha;
+  shippingAmount: Poisha;
+  roundOff: Poisha;
   total: Poisha;
 };
 
@@ -75,9 +80,14 @@ export function discountAmount(base: Poisha, discount: Discount): Poisha {
 
 /**
  * Q2: each line's discount comes off the line; the invoice discount comes off the sum of the
- * lines. Every figure is whole poisha; nothing is rounded a second time.
+ * lines. Every figure is whole poisha; nothing is rounded a second time. Tax, shipping and the
+ * rounding of the total (D100) are added last.
  */
-export function saleTotals(lines: SaleTotalsLine[], discount: Discount): SaleTotals {
+export function saleTotals(
+  lines: SaleTotalsLine[],
+  discount: Discount,
+  charges: Charges = NO_CHARGES,
+): SaleTotals {
   if (!lines.length) throw new RangeError("A sale needs at least one line");
   const out = lines.map((l) => {
     whole(l.enteredQuantity, 1, "Quantity");
@@ -96,13 +106,15 @@ export function saleTotals(lines: SaleTotalsLine[], discount: Discount): SaleTot
   if (gross > MAX_SALE_TOTAL) throw new RangeError("The sale is too large");
   const subtotal = out.reduce((a, l) => a + l.lineTotal, 0);
   const off = discountAmount(subtotal, discount);
+  const extra = chargeFigures(subtotal - off, charges);
+  if (extra.total > MAX_SALE_TOTAL) throw new RangeError("The sale is too large");
   return {
     lines: out,
     gross,
     lineDiscounts: gross - subtotal,
     subtotal,
     discountAmount: off,
-    total: subtotal - off,
+    ...extra,
   };
 }
 

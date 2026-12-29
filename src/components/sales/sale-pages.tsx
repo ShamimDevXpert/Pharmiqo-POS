@@ -3,13 +3,15 @@ import { canReceivePayments } from "@/server/domain/customer-payments";
 import { canReturnSales } from "@/server/domain/sale-returns";
 import Link from "next/link";
 import { Forbidden } from "@/components/forbidden";
-import { Receipt, type Paper } from "@/components/sales/receipt";
+import { chargeRows } from "@/components/sales/charge-rows";
+import { Receipt } from "@/components/sales/receipt";
 import { ReceiptAutoPrint } from "@/components/sales/receipt-print";
 import { PrintButton } from "@/components/ui/print-button";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/dates";
 import { t, type MessageKey } from "@/lib/i18n";
 import { formatTaka } from "@/lib/money";
 import { formatPercentBp } from "@/lib/percent";
+import type { Paper } from "@/lib/receipt-layout";
 import { requireStaff } from "@/server/auth/page-guard";
 import { DomainError } from "@/server/domain/errors";
 import {
@@ -19,6 +21,7 @@ import {
   registerSales,
   type SaleView,
 } from "@/server/domain/sales";
+import { receiptSetup } from "@/server/domain/receipt-setup";
 import { idOr404 } from "@/server/http/ids";
 
 const card =
@@ -81,7 +84,12 @@ const toolLink =
  * The receipt of a sale (D73), on 80 mm or A4. Reading it again changes nothing, so a reprint
  * can never make a second sale. With `autoprint` the print dialog opens once it has loaded (D75).
  */
-export async function SaleReceiptPage(props: { id: string; paper: Paper; autoprint: boolean }) {
+export async function SaleReceiptPage(props: {
+  id: string;
+  /** Left out: the paper of the location's default printer. */
+  paper: Paper | null;
+  autoprint: boolean;
+}) {
   const ctx = await requireStaff();
   if (!canSeeSales(ctx)) return <Forbidden />;
   let s: SaleView;
@@ -91,7 +99,9 @@ export async function SaleReceiptPage(props: { id: string; paper: Paper; autopri
     if (err instanceof DomainError && err.status === 404) return <SaleNotFound />;
     throw err;
   }
-  const thermal = props.paper === "80mm";
+  const setup = await receiptSetup(ctx.organization.id, s.branchId);
+  const chosen = props.paper ?? setup.printer?.paper ?? "80mm";
+  const thermal = chosen === "80mm";
   const paperLink = (paper: Paper) => `/sales/${s.id}/receipt?paper=${paper}`;
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
@@ -122,9 +132,9 @@ export async function SaleReceiptPage(props: { id: string; paper: Paper; autopri
             <Link
               key={paper}
               href={paperLink(paper)}
-              aria-current={paper === props.paper ? "page" : undefined}
+              aria-current={paper === chosen ? "page" : undefined}
               className={`h-9 rounded-md border px-3 text-sm leading-9 font-semibold ${
-                paper === props.paper
+                paper === chosen
                   ? "border-navy bg-navy text-white"
                   : "border-line bg-white text-blue-700 hover:bg-slate-50"
               }`}
@@ -143,7 +153,7 @@ export async function SaleReceiptPage(props: { id: string; paper: Paper; autopri
               : "w-full max-w-[186mm] shadow-md print:shadow-none"
           }
         >
-          <Receipt sale={s} paper={props.paper} />
+          <Receipt sale={s} paper={chosen} setup={setup} />
         </div>
       </div>
       {props.autoprint && <ReceiptAutoPrint />}
@@ -206,6 +216,7 @@ export async function ViewSalePage(props: { id: string }) {
           ],
         ] as [string, string, string][])
       : []),
+    ...chargeRows(s),
     ["total", t("sales.total"), formatTaka(s.total)],
     ["paid", t("sales.paid"), formatTaka(s.paid)],
     ["due", t("sales.due"), formatTaka(s.due)],

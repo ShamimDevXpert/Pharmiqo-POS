@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import {
   LABEL_FIELDS,
   LABEL_LAYOUT_IDS,
+  findLabelLayout,
   LABEL_LAYOUTS,
   labelRequestQuery,
   MAX_LABEL_PRODUCTS,
@@ -15,7 +16,7 @@ import {
   pagesNeeded,
   perPage,
   type LabelField,
-  type LabelLayoutId,
+  type LabelSetup,
 } from "@/lib/labels";
 import { formatTaka } from "@/lib/money";
 import { productLabel } from "@/lib/products";
@@ -61,7 +62,9 @@ export function LabelPicker(props: {
   /** Batch choices per product id; empty when the user may not see stock. */
   initialBatches: Record<string, BatchOption[]>;
   canBatch: boolean;
-  initialLayout: LabelLayoutId;
+  /** The business's own stickers and the one a new request starts with. */
+  setup: LabelSetup;
+  initialLayout: string;
   initialFields: LabelField[];
   initialStart: number;
 }) {
@@ -70,7 +73,7 @@ export function LabelPicker(props: {
   const nextKey = useRef(props.initialRows.length);
   const [rows, setRows] = useState<Row[]>(() => props.initialRows.map((r, key) => ({ ...r, key })));
   const [batches, setBatches] = useState(props.initialBatches);
-  const [layoutId, setLayoutId] = useState<LabelLayoutId>(props.initialLayout);
+  const [layoutId, setLayoutId] = useState(props.initialLayout);
   const [fields, setFields] = useState<LabelField[]>(props.initialFields);
   const [start, setStart] = useState(String(props.initialStart));
   const [term, setTerm] = useState("");
@@ -80,7 +83,8 @@ export function LabelPicker(props: {
   const seq = useRef(0);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const layout = LABEL_LAYOUTS[layoutId];
+  // The page only offers stickers that exist, so the fallback is never seen.
+  const layout = findLabelLayout(layoutId, props.setup.own) ?? LABEL_LAYOUTS["roll-38x25"];
   const counts = rows.map((r) => wholeIn(r.quantity, 1, MAX_LABELS_PER_PRODUCT));
   const total = counts.reduce<number>((n, c) => n + (c ?? 0), 0);
   const startN = layout.kind === "sheet" ? wholeIn(start, 1, perPage(layout)) : 1;
@@ -206,16 +210,19 @@ export function LabelPicker(props: {
       document.getElementById(id)?.focus();
       return;
     }
-    const query = labelRequestQuery({
-      items: rows.map((r, i) => ({
-        id: r.product.id,
-        quantity: counts[i]!,
-        ...(r.batchId ? { batchId: r.batchId } : {}),
-      })),
-      layout: layoutId,
-      fields,
-      start: startN!,
-    });
+    const query = labelRequestQuery(
+      {
+        items: rows.map((r, i) => ({
+          id: r.product.id,
+          quantity: counts[i]!,
+          ...(r.batchId ? { batchId: r.batchId } : {}),
+        })),
+        layout: layoutId,
+        fields,
+        start: startN!,
+      },
+      props.setup.preset,
+    );
     router.push(`/products/labels/preview?${query}`);
   }
 
@@ -460,12 +467,17 @@ export function LabelPicker(props: {
                 <select
                   id={`${uid}-layout`}
                   value={layoutId}
-                  onChange={(e) => setLayoutId(e.target.value as LabelLayoutId)}
+                  onChange={(e) => setLayoutId(e.target.value)}
                   className={`${field} w-full`}
                 >
                   {LABEL_LAYOUT_IDS.map((id) => (
                     <option key={id} value={id}>
                       {t(`labels.layout.${id}`)}
+                    </option>
+                  ))}
+                  {props.setup.own.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
                     </option>
                   ))}
                 </select>

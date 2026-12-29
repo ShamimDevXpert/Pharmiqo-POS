@@ -10,6 +10,7 @@ import {
   labelBatchOptions,
   productsForLabels,
 } from "@/server/domain/products";
+import { labelSetup } from "@/server/domain/label-layouts";
 import { canViewStock } from "@/server/domain/stock";
 
 export const metadata: Metadata = { title: "Print Labels" };
@@ -25,8 +26,9 @@ export default async function PrintLabelsPage(props: {
   const flat = Object.fromEntries(
     Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
   );
+  const setup = await labelSetup(ctx.organization.id);
   // Coming back from the preview ("Change labels") restores the same request.
-  const { request, problems } = parseLabelRequest(flat);
+  const { request, problems } = parseLabelRequest(flat, setup);
   const productIds = [...new Set(request.items.map((i) => i.id))];
   const [products, options, named] = await Promise.all([
     productsForLabels(ctx, productIds),
@@ -67,6 +69,7 @@ export default async function PrintLabelsPage(props: {
         })}
         initialBatches={batches}
         canBatch={canViewStock(ctx)}
+        setup={setup}
         initialLayout={request.layout}
         initialFields={request.fields}
         initialStart={request.start}

@@ -134,8 +134,8 @@ describe("access", () => {
     expect(body.items.find((i) => i.name === "Cashier")!.userCount).toBe(1);
     const keys = body.catalog.flatMap((g) => g.items.map((i) => i.key));
     expect(keys).toContain("roles.manage");
+    expect(keys).toEqual(expect.arrayContaining(["settings.manage", "branches.manage"]));
     // Permissions for screens that do not exist yet are not offered.
-    expect(keys).not.toContain("branches.manage");
     expect(keys).not.toContain("audit.view");
   });
 

@@ -29,6 +29,7 @@ import {
   PanelLeftOpen,
   Pill,
   Ruler,
+  Settings,
   ShieldCheck,
   Tags,
   UserCog,
@@ -42,6 +43,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { t } from "@/lib/i18n";
 import { BranchSwitcher, type BranchOption } from "./branch-switcher";
+import { LanguageSwitch } from "@/components/shell/language-switch";
+import { Calculator } from "./calculator";
 import { OfflineBanner } from "./offline-banner";
 import { UserMenu } from "./user-menu";
 
@@ -77,7 +80,24 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   pos: ScanBarcode,
   cashRegister: Banknote,
   registers: History,
+  settings: Settings,
 };
+
+/** The icon of a module on a tinted tile; the active module's tile is solid. */
+function NavIcon({ icon, active }: { icon: ShellNavIcon; active: boolean }) {
+  const Icon = ICONS[icon];
+  return (
+    <span
+      aria-hidden
+      className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors ${
+        active ? "bg-blue-700 text-white" : "bg-blue-50 text-blue-700"
+      }`}
+    >
+      <Icon className="size-[18px]" />
+    </span>
+  );
+}
+
 const COLLAPSE_KEY = "pharmiqo.sidebarCollapsed";
 
 function subscribeStorage(cb: () => void) {
@@ -97,6 +117,8 @@ export function AppShell(props: {
   branches: BranchOption[];
   currentBranchId: string | null;
   businessDate: string;
+  /** Shows the SALE button (pos.sell). */
+  canSell: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -146,11 +168,18 @@ export function AppShell(props: {
             nested && !compact ? "h-10 pl-9" : "h-11"
           } ${
             active
-              ? "nav-active bg-white/[0.09] text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]"
-              : "text-slate-300 hover:bg-white/[0.05] hover:text-white"
+              ? "nav-active bg-blue-50 font-semibold text-navy"
+              : "text-slate-700 hover:bg-slate-100 hover:text-navy"
           } ${compact ? "justify-center px-0" : ""}`}
         >
-          <Icon aria-hidden className={`shrink-0 ${nested && !compact ? "size-4" : "size-5"}`} />
+          {nested && !compact ? (
+            <Icon
+              aria-hidden
+              className={`size-4 shrink-0 ${active ? "text-blue-700" : "text-slate-500"}`}
+            />
+          ) : (
+            <NavIcon icon={item.icon} active={active} />
+          )}
           <span className={compact ? "sr-only" : ""}>{label}</span>
         </Link>
       </li>
@@ -165,7 +194,6 @@ export function AppShell(props: {
         if (compact) return entry.children.map((c) => linkItem(c, true, false));
         const containsActive = entry.children.some((c) => isActive(c.href));
         const open = openGroups[entry.labelKey] ?? containsActive;
-        const Icon = ICONS[entry.icon];
         const id = `nav-${entry.labelKey.replace(/\W/g, "-")}`;
         return (
           <li key={entry.labelKey}>
@@ -174,15 +202,15 @@ export function AppShell(props: {
               aria-expanded={open}
               aria-controls={id}
               onClick={() => setOpenGroups({ ...openGroups, [entry.labelKey]: !open })}
-              className={`flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium transition-colors hover:bg-white/[0.05] hover:text-white ${
-                containsActive ? "text-white" : "text-slate-300"
+              className={`flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium transition-colors hover:bg-slate-100 hover:text-navy ${
+                containsActive ? "font-semibold text-navy" : "text-slate-700"
               }`}
             >
-              <Icon aria-hidden className="size-5 shrink-0" />
+              <NavIcon icon={entry.icon} active={containsActive} />
               <span className="flex-1">{t(entry.labelKey)}</span>
               <ChevronDown
                 aria-hidden
-                className={`size-4 transition-transform ${open ? "rotate-180" : ""}`}
+                className={`size-4 text-slate-500 transition-transform ${open ? "rotate-180" : ""}`}
               />
             </button>
             {open && (
@@ -204,11 +232,11 @@ export function AppShell(props: {
     >
       {/* Desktop sidebar */}
       <aside
-        className={`sidebar-surface sticky top-0 hidden h-dvh shrink-0 flex-col text-white lg:flex print:!hidden ${
+        className={`sidebar-surface sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line text-navy lg:flex print:!hidden ${
           collapsed ? "w-[72px]" : "w-60"
         }`}
       >
-        <div className="flex h-16 items-center border-b border-white/10 px-4">
+        <div className="flex h-16 items-center border-b border-line px-4">
           {collapsed ? (
             <img
               src="/brand/symbol.svg"
@@ -219,7 +247,7 @@ export function AppShell(props: {
             />
           ) : (
             <img
-              src="/brand/logo-on-dark.svg"
+              src="/brand/logo-on-light.svg"
               alt={t("app.name")}
               width={170}
               height={32}
@@ -243,11 +271,11 @@ export function AppShell(props: {
           />
           <aside
             ref={drawerRef}
-            className="sidebar-surface absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col text-white shadow-xl"
+            className="sidebar-surface absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col text-navy shadow-xl"
           >
-            <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
+            <div className="flex h-16 items-center justify-between border-b border-line px-4">
               <img
-                src="/brand/logo-on-dark.svg"
+                src="/brand/logo-on-light.svg"
                 alt={t("app.name")}
                 width={160}
                 height={30}
@@ -257,7 +285,7 @@ export function AppShell(props: {
                 type="button"
                 onClick={() => setMobileOpen(false)}
                 aria-label={t("shell.menu.close")}
-                className="grid size-10 place-items-center rounded-lg hover:bg-white/10"
+                className="grid size-10 place-items-center rounded-lg hover:bg-slate-100"
               >
                 <X aria-hidden className="size-5" />
               </button>
@@ -277,7 +305,7 @@ export function AppShell(props: {
               onClick={() => setMobileOpen(true)}
               aria-label={t("shell.menu.open")}
               aria-expanded={mobileOpen}
-              className="grid size-10 place-items-center rounded-lg text-navy-700 hover:bg-slate-100 lg:hidden"
+              className="grid size-10 shrink-0 place-items-center rounded-lg text-navy-700 hover:bg-slate-100 lg:hidden"
             >
               <Menu aria-hidden className="size-5" />
             </button>
@@ -301,7 +329,18 @@ export function AppShell(props: {
               className="hidden size-7 sm:block lg:hidden"
             />
             <div className="flex-1" />
-            <div className="text-right">
+            {props.canSell && (
+              <Link
+                href="/pos"
+                className="flex h-10 shrink-0 items-center gap-2 rounded-lg bg-blue-700 px-2.5 text-sm font-semibold text-white hover:bg-blue-800 sm:px-4"
+              >
+                <ScanBarcode aria-hidden className="size-4" />
+                <span className="sr-only sm:not-sr-only">{t("shell.sale")}</span>
+              </Link>
+            )}
+            <Calculator />
+            <LanguageSwitch className="hidden h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-navy-700 hover:bg-slate-100 md:flex" />
+            <div className="shrink-0 text-right">
               <div className="sr-only text-[11px] uppercase tracking-wide text-muted sm:not-sr-only">
                 {t("shell.businessDate")}
               </div>

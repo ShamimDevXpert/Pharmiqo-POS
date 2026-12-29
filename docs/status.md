@@ -40,6 +40,9 @@ Kickoff 14-12-2026 (Asia/Dhaka). Baseline commit `ace8f6d` (README only). Branch
 | M05.08 Choosing the lot at the counter    | PASS (pushed)                                        | docs/qa/M05.08.md   | b188791     | 15-12-2026 |
 | M05.GATE POS module gate                  | PASS (printer, scanner and load checks not yet run)  | docs/qa/M05.GATE.md | bd6fd37     | 15-12-2026 |
 | M06.01 Sale returns, refund, quarantine   | PASS                                                 | docs/qa/M06.01.md   | 223ac53     | 16-12-2026 |
+| P1 Settings and shell (19-module plan)    | PASS (owner to check)                                | docs/qa/P1.md       | this commit | 29-12-2026 |
+
+Since 29-12-2026 the work follows the owner's 19-module plan in ten phases (P1 to P10), one pull request each.
 
 Tracker note (14-12-2026): this file was not updated between M01.01 and M01.GATE; each slice's own QA doc
 was kept, and the table above was back-filled from those docs and the commit log. It is now updated per step.

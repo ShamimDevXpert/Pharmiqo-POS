@@ -4,6 +4,8 @@ import { Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { BARCODE_TYPE_LABELS, BARCODE_TYPES, type BarcodeType } from "@/lib/barcode";
+import { ExtraInputs } from "@/components/settings/extra-inputs";
+import type { CustomFields, NamedField } from "@/lib/custom-fields";
 import { t, type MessageKey } from "@/lib/i18n";
 import { parseTaka } from "@/lib/money";
 import { formatPercentBp } from "@/lib/percent";
@@ -61,11 +63,15 @@ export function ProductForm(props: {
   units: UnitOption[];
   categories: { id: string; name: string }[];
   brands: { id: string; name: string }[];
+  /** The business's own fields and what this product has in them. */
+  extra: NamedField[];
+  customFields?: CustomFields;
   initial: ProductFormValues;
 }) {
   const router = useRouter();
   const uid = useId();
   const [v, setV] = useState<ProductFormValues>(props.initial);
+  const [custom, setCustom] = useState<CustomFields>(props.customFields ?? {});
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
 
@@ -194,6 +200,7 @@ export function ProductForm(props: {
         // Rows left completely empty are not sent.
         packs: v.packs.filter((p) => p.unitId || p.quantity.trim()),
         barcodes: v.barcodes.map((c) => c.trim()).filter(Boolean),
+        customFields: custom,
         ...(props.mode === "edit" ? { expectedUpdatedAt: props.expectedUpdatedAt } : {}),
       };
       const res = await fetch(
@@ -523,6 +530,25 @@ export function ProductForm(props: {
           {err("description")}
         </div>
       </section>
+
+      {props.extra.length > 0 && (
+        <section className={card} aria-labelledby={`${uid}-extra`}>
+          <h2 id={`${uid}-extra`} className={h2}>
+            {t("settings.fields.section")}
+          </h2>
+          <ExtraInputs
+            fields={props.extra}
+            values={custom}
+            onChange={(k, value) => {
+              setCustom((prev) => ({ ...prev, [k]: value }));
+              clear(`customFields.${k}`);
+            }}
+            idOf={fid}
+            errorOf={(path) => errors[path]}
+            inputClass={inputCls}
+          />
+        </section>
+      )}
 
       <div className="flex justify-end gap-2">
         <button
