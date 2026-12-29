@@ -20,14 +20,15 @@ import type { SaleDraftInput, SaleInput } from "@/lib/validation/sales";
 import { AuthError, type StaffContext } from "@/server/auth/context";
 import { getDb } from "@/server/db/client";
 import {
+  advanceRefund,
   auditEvent,
   batch,
   branch,
   cashRegister,
   commissionAgent,
   contact,
-  customerPayment,
   customerGroup,
+  customerPayment,
   documentSequence,
   product,
   productPack,
@@ -39,12 +40,13 @@ import {
   saleReturn,
   saleReturnLine,
   stockBalance,
+  supplierPayment,
   unit,
   user,
 } from "@/server/db/schema";
 import { saleCharges } from "@/server/domain/charges";
 import { DomainError } from "@/server/domain/errors";
-import { advanceSources } from "@/server/domain/advance";
+import { advanceSources, contactDueSql } from "@/server/domain/advance";
 import { idempotent, postStock, type StockEntry, type Tx } from "@/server/domain/stock";
 
 /** D65: sell at the counter. */
@@ -81,18 +83,13 @@ async function nextInvoiceNo(tx: Tx, org: string, today: string): Promise<string
 }
 
 /**
- * What a customer owes over all their sales, poisha. The outer id is written with its table:
- * a bare column would resolve to the payment's own id inside the subquery.
+ * What a customer owes over all their sales and opening balances, poisha (D90, D110).
  */
 async function customerDue(tx: Tx, org: string, customerId: string): Promise<number> {
   const [r] = await tx
-    .select({
-      due: sql<number>`coalesce(sum(${sale.total} - coalesce((select sum(p.amount) from sale_payment p where p.sale_id = "sale"."id"), 0)), 0)`.mapWith(
-        Number,
-      ),
-    })
-    .from(sale)
-    .where(and(eq(sale.organizationId, org), eq(sale.customerId, customerId)));
+    .select({ due: contactDueSql.mapWith(Number) })
+    .from(contact)
+    .where(and(eq(contact.organizationId, org), eq(contact.id, customerId)));
   return r?.due ?? 0;
 }
 
@@ -1000,6 +997,12 @@ export type RegisterPayments = {
   refunds: { method: PaymentMethod; amount: number }[];
   /** Sum of `refunds`. */
   refunded: number;
+  /** D112: paid to suppliers out of this register, less what was reversed, in METHODS order. */
+  suppliers: { method: PaymentMethod; amount: number }[];
+  suppliersPaid: number;
+  /** D111: advance balance paid back to customers, in METHODS order. */
+  advances: { method: PaymentMethod; amount: number }[];
+  advancesPaid: number;
 };
 
 const METHODS: PaymentMethod[] = ["cash", "card", "bkash", "nagad", "bank", "cheque", "other"];
@@ -1018,7 +1021,7 @@ export async function registerPayments(
 ): Promise<RegisterPayments> {
   const db = getDb();
   const org = ctx.organization.id;
-  const [byMethod, byReceipt, [totals], byRefund] = await Promise.all([
+  const [byMethod, byReceipt, [totals], byRefund, bySupplier, byAdvance] = await Promise.all([
     db
       .select({
         method: salePayment.method,
@@ -1060,7 +1063,31 @@ export async function registerPayments(
         ),
       )
       .groupBy(saleReturn.refundMethod),
+    db
+      .select({
+        method: supplierPayment.method,
+        amount: sql<string>`sum(${supplierPayment.amount})::text`,
+      })
+      .from(supplierPayment)
+      .where(
+        and(eq(supplierPayment.organizationId, org), eq(supplierPayment.registerId, registerId)),
+      )
+      .groupBy(supplierPayment.method),
+    db
+      .select({
+        method: advanceRefund.method,
+        amount: sql<string>`sum(${advanceRefund.amount})::text`,
+      })
+      .from(advanceRefund)
+      .where(and(eq(advanceRefund.organizationId, org), eq(advanceRefund.registerId, registerId)))
+      .groupBy(advanceRefund.method),
   ]);
+  const perMethod = (rows: { method: string | null; amount: string }[]) => {
+    const got = new Map(rows.map((r) => [r.method, Number(r.amount)]));
+    return METHODS.map((method) => ({ method, amount: got.get(method) ?? 0 }));
+  };
+  const suppliers = perMethod(bySupplier);
+  const advances = perMethod(byAdvance);
   const gotRefunds = new Map(byRefund.map((r) => [r.method as string, Number(r.amount)]));
   const refunds = METHODS.map((method) => ({ method, amount: gotRefunds.get(method) ?? 0 }));
   const got = new Map(byMethod.map((r) => [r.method as string, Number(r.amount)]));
@@ -1081,5 +1108,9 @@ export async function registerPayments(
     creditSales: totalSales - paid,
     refunds,
     refunded: refunds.reduce((a, r) => a + r.amount, 0),
+    suppliers,
+    suppliersPaid: suppliers.reduce((a, r) => a + r.amount, 0),
+    advances,
+    advancesPaid: advances.reduce((a, r) => a + r.amount, 0),
   };
 }

@@ -113,12 +113,6 @@ const NAV: (NavLink | NavGroup)[] = [
         icon: "purchaseAdd",
         permission: "purchases.manage",
       },
-      {
-        href: "/purchase-returns",
-        labelKey: "nav.listPurchaseReturns",
-        icon: "purchaseReturn",
-        permission: "purchases.view",
-      },
     ],
   },
   {
@@ -155,6 +149,60 @@ const NAV: (NavLink | NavGroup)[] = [
         labelKey: "nav.registers",
         icon: "registers",
         permission: ["pos.sell", "registers.manage"],
+      },
+    ],
+  },
+  {
+    labelKey: "nav.returns",
+    icon: "returns",
+    children: [
+      {
+        href: "/sales/returns",
+        labelKey: "nav.listSaleReturns",
+        icon: "saleReturn",
+        permission: ["pos.sell", "sales.view"],
+      },
+      {
+        href: "/purchase-returns",
+        labelKey: "nav.listPurchaseReturns",
+        icon: "purchaseReturn",
+        permission: "purchases.view",
+      },
+      {
+        href: "/stock/quarantine",
+        labelKey: "nav.heldStock",
+        icon: "heldStock",
+        permission: ["stock.view", "stock.release"],
+      },
+    ],
+  },
+  {
+    labelKey: "nav.accounts",
+    icon: "accounts",
+    children: [
+      {
+        href: "/accounts",
+        labelKey: "nav.accountsOverview",
+        icon: "accountsOverview",
+        permission: "accounts.view",
+      },
+      {
+        href: "/accounts/customers",
+        labelKey: "nav.customerDues",
+        icon: "customerDues",
+        permission: "accounts.view",
+      },
+      {
+        href: "/accounts/suppliers",
+        labelKey: "nav.supplierDues",
+        icon: "supplierDues",
+        permission: "accounts.view",
+      },
+      {
+        href: "/accounts/opening-balances",
+        labelKey: "nav.openingBalances",
+        icon: "openingBalances",
+        permission: "accounts.view",
       },
     ],
   },

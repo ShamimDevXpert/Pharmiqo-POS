@@ -256,3 +256,21 @@ Money received from a named customer outside a sale (D85). It is taken in the ca
   - `409 REGISTER_REQUIRED` no open register; `409 RETURN_OTHER_BRANCH` the sale is from another location; `409 RETURN_TOO_MANY` with `details: [{path: "lines.N.quantity", message}]`; `422 lines.N.batchId` a lot the line did not sell or entered twice; `409 IDEMPOTENCY_KEY_REUSED`.
 - `GET /api/v1/sale-returns/{id}` → the return with `lines: [{productName, lotNumber, expiryDate, quantity, unitName, amount}]`, for whoever may open its sale.
 - `Sale` gains `returns[]`, `returnedTotal`, `unitsSold`, `unitsReturned`; `payments[]` gains `returnRef` and may have method `return_credit` (never at sale, never printed).
+
+## Returns, accounts and dues (P2)
+
+Every list takes `q`, `page`, `pageSize`, `sort`, `dir` and has an `/export?format=csv|xlsx` with the same filters.
+
+- `GET /api/v1/sale-returns` (`pos.sell` or `sales.view`, as for the sale) `?branch=&from=&to=` → `{items, total, grandTotal, refundTotal}`.
+- `GET /api/v1/stock/quarantine` (`stock.view` or `stock.release`) `?view=held|history&branch=&expiry=all|ok|expired` → what is held, or everything that went in and out.
+- `POST /api/v1/stock/quarantine` (`stock.release`, `Idempotency-Key`) `{action: release|write_off, branchId, batchId, quantity, reason}` → `201 {batchId, branchId, held}` (D108). `404 NOT_FOUND` nothing held; `409 LOT_EXPIRED`; `422 quantity`.
+- `GET /api/v1/accounts` (`accounts.view`) → totals, counts and the five largest dues of customers and suppliers.
+- `GET /api/v1/accounts/customers`, `GET /api/v1/accounts/suppliers` (`accounts.view`) `?show=open|due|credit|all` → `{items: [{id, code, name, mobile, due, credit, net}], total, dueTotal, creditTotal}`.
+- `GET /api/v1/accounts/customers/{id}/ledger`, `GET /api/v1/accounts/suppliers/{id}/ledger` (`accounts.view`) `?from=&to=` → `{contact, broughtForward, rows, added, taken, closing, partial}`; with `format=csv|xlsx` a file (D113).
+- `GET /api/v1/accounts/opening-balances` (`accounts.view`) `?side=&branch=&status=all|unpaid|paid|reversed`.
+- `POST /api/v1/accounts/opening-balances` (`accounts.manage`, `Idempotency-Key`) `{side: customer_due|supplier_due, contactId, branchId, amount, balanceDate, note?}` → `201 {id, refNo, amount}`. `409 OPENING_EXISTS`.
+- `POST /api/v1/accounts/opening-balances/{id}/reverse` (`accounts.manage`) `{reason}`. `409 OPENING_PAID`, `409 ALREADY_REVERSED`.
+- `POST /api/v1/contacts/{id}/advance-refunds` (`accounts.manage`, `Idempotency-Key`) `{amount, method, reference?, note?}` → `201 {id, refNo, amount, method, advance}` (D111). `409 REGISTER_REQUIRED`, `409 REGISTER_SHORT`, `422 amount`.
+- Supplier payments take `fromRegister?: boolean` (D112), with the same register errors; `422 paidOn` unless today. Paying a supplier pays opening balances first (`allocations[].purchaseId` is null for them).
+- `POST /api/v1/customer-payments` answers also with `paidOpening: [{id, refNo, amount}]`.
+- Registers gain `cashSuppliers` and `cashAdvances`; `expectedCash` is less by both. `GET /api/v1/registers/export`.

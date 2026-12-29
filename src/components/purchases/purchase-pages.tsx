@@ -498,6 +498,7 @@ export async function ViewPurchasePage(props: { id: string; saved?: string }) {
                 name={p.referenceNo}
                 kind="purchase"
                 due={pay.due}
+                drawer={ctx.permissions.has("pos.sell")}
                 today={formatDisplayDate(businessDate(new Date()))}
               />
             </div>

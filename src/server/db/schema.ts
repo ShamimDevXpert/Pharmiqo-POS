@@ -585,6 +585,8 @@ export const stockMovementType = pgEnum("stock_movement_type", [
   "purchase",
   "purchase_return",
   "sale",
+  // Units released from quarantine back to the shelf (D108).
+  "return_release",
 ]);
 
 /** One receipt line: a quantity of one product with one lot, expiry and cost (D36). */
@@ -1102,8 +1104,67 @@ export const paymentMethod = pgEnum("payment_method", [
   "advance",
 ]);
 
+export const openingBalanceSide = pgEnum("opening_balance_side", ["customer_due", "supplier_due"]);
+
 /**
- * Money paid to a supplier for one purchase (D43). Append-only (trigger in migration 0010): a
+ * D110: what a customer owed, or was owed to a supplier, before Pharmiqo was used. Append-only: a
+ * mistake is undone by a reversal row with the opposite amount.
+ */
+export const openingBalance = pgTable(
+  "opening_balance",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    side: openingBalanceSide("side").notNull(),
+    /** OB<year>/NNNN, per business. */
+    refNo: varchar("ref_no", { length: 20 }).notNull(),
+    /** Poisha; positive for a balance, negative for its reversal. */
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    /** Calendar date the balance is stated for (Asia/Dhaka). */
+    balanceDate: date("balance_date", { mode: "string" }).notNull(),
+    note: varchar("note", { length: 300 }),
+    reversesId: uuid("reverses_id"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("opening_balance_id_org_uq").on(t.id, t.organizationId),
+    uniqueIndex("opening_balance_ref_uq").on(t.organizationId, t.refNo),
+    uniqueIndex("opening_balance_reverses_uq")
+      .on(t.reversesId)
+      .where(sql`${t.reversesId} is not null`),
+    index("opening_balance_contact_idx").on(t.contactId, t.side, t.branchId),
+    foreignKey({
+      name: "opening_balance_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "opening_balance_contact_fk",
+      columns: [t.contactId, t.organizationId],
+      foreignColumns: [contact.id, contact.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "opening_balance_reverses_fk",
+      columns: [t.reversesId],
+      foreignColumns: [t.id],
+    }).onDelete("restrict"),
+    check(
+      "opening_balance_amount_sign",
+      sql`${t.amount} <> 0 and (${t.reversesId} is null) = (${t.amount} > 0)`,
+    ),
+    check("opening_balance_note_present", sql`${t.note} is null or btrim(${t.note}) <> ''`),
+  ],
+);
+
+/**
+ * Money paid to a supplier for one purchase, or for an opening balance (D43, D110). Append-only (trigger in migration 0010): a
  * mistake is corrected by a reversal row with the opposite amount that points at the original.
  */
 export const supplierPayment = pgTable(
@@ -1115,7 +1176,11 @@ export const supplierPayment = pgTable(
       .references(() => organization.id, { onDelete: "restrict" }),
     branchId: uuid("branch_id").notNull(),
     supplierId: uuid("supplier_id").notNull(),
-    purchaseId: uuid("purchase_id").notNull(),
+    /** What was paid: a purchase or an opening balance, exactly one of the two. */
+    purchaseId: uuid("purchase_id"),
+    openingBalanceId: uuid("opening_balance_id"),
+    /** D112: the cash register the money was taken from; null = paid outside the drawer. */
+    registerId: uuid("register_id"),
     /** Poisha; positive for a payment, negative for its reversal. */
     amount: bigint("amount", { mode: "number" }).notNull(),
     method: paymentMethod("method").notNull(),
@@ -1133,6 +1198,8 @@ export const supplierPayment = pgTable(
   },
   (t) => [
     index("supplier_payment_purchase_idx").on(t.purchaseId),
+    index("supplier_payment_opening_idx").on(t.openingBalanceId),
+    index("supplier_payment_register_idx").on(t.registerId, t.method),
     index("supplier_payment_supplier_idx").on(t.organizationId, t.supplierId, t.paidOn),
     uniqueIndex("supplier_payment_reverses_uq")
       .on(t.reversesId)
@@ -1157,6 +1224,24 @@ export const supplierPayment = pgTable(
       columns: [t.reversesId],
       foreignColumns: [t.id],
     }).onDelete("restrict"),
+    foreignKey({
+      name: "supplier_payment_opening_fk",
+      columns: [t.openingBalanceId, t.organizationId],
+      foreignColumns: [openingBalance.id, openingBalance.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "supplier_payment_register_fk",
+      columns: [t.registerId, t.organizationId],
+      foreignColumns: [cashRegister.id, cashRegister.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "supplier_payment_target",
+      sql`(${t.purchaseId} is null) <> (${t.openingBalanceId} is null)`,
+    ),
+    check(
+      "supplier_payment_credit_no_register",
+      sql`${t.registerId} is null or ${t.method}::text <> 'return_credit'`,
+    ),
     check(
       "supplier_payment_amount_sign",
       sql`${t.amount} <> 0 and (${t.reversesId} is null) = (${t.amount} > 0)`,
@@ -1678,6 +1763,116 @@ export const customerPayment = pgTable(
       sql`${t.reference} is null or btrim(${t.reference}) <> ''`,
     ),
     check("customer_payment_note_present", sql`${t.note} is null or btrim(${t.note}) <> ''`),
+  ],
+);
+
+/** D110: the part of a customer payment that paid an opening balance; append-only. */
+export const customerPaymentOpening = pgTable(
+  "customer_payment_opening",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    customerPaymentId: uuid("customer_payment_id").notNull(),
+    openingBalanceId: uuid("opening_balance_id").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("customer_payment_opening_payment_idx").on(t.customerPaymentId),
+    index("customer_payment_opening_balance_idx").on(t.openingBalanceId),
+    foreignKey({
+      name: "customer_payment_opening_payment_fk",
+      columns: [t.customerPaymentId, t.organizationId],
+      foreignColumns: [customerPayment.id, customerPayment.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "customer_payment_opening_balance_fk",
+      columns: [t.openingBalanceId, t.organizationId],
+      foreignColumns: [openingBalance.id, openingBalance.organizationId],
+    }).onDelete("restrict"),
+    check("customer_payment_opening_positive", sql`${t.amount} > 0`),
+  ],
+);
+
+/** D111: advance balance paid back to a customer out of an open register; append-only. */
+export const advanceRefund = pgTable(
+  "advance_refund",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id").notNull(),
+    registerId: uuid("register_id").notNull(),
+    customerId: uuid("customer_id").notNull(),
+    /** AR<year>/NNNN, per business. */
+    refNo: varchar("ref_no", { length: 20 }).notNull(),
+    method: paymentMethod("method").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    paidOn: date("paid_on", { mode: "string" }).notNull(),
+    reference: varchar("reference", { length: 60 }),
+    note: varchar("note", { length: 300 }),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("advance_refund_id_org_uq").on(t.id, t.organizationId),
+    uniqueIndex("advance_refund_ref_uq").on(t.organizationId, t.refNo),
+    index("advance_refund_customer_idx").on(t.customerId, t.createdAt),
+    index("advance_refund_register_idx").on(t.registerId, t.method),
+    foreignKey({
+      name: "advance_refund_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "advance_refund_register_fk",
+      columns: [t.registerId, t.organizationId],
+      foreignColumns: [cashRegister.id, cashRegister.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "advance_refund_customer_fk",
+      columns: [t.customerId, t.organizationId],
+      foreignColumns: [contact.id, contact.organizationId],
+    }).onDelete("restrict"),
+    check("advance_refund_amount_positive", sql`${t.amount} > 0`),
+    check(
+      "advance_refund_method_money",
+      sql`${t.method}::text not in ('return_credit', 'advance')`,
+    ),
+    check(
+      "advance_refund_texts_present",
+      sql`(${t.reference} is null or btrim(${t.reference}) <> '') and (${t.note} is null or btrim(${t.note}) <> '')`,
+    ),
+  ],
+);
+
+/** D111: which customer payments an advance refund gave back; append-only. */
+export const advanceRefundSource = pgTable(
+  "advance_refund_source",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    advanceRefundId: uuid("advance_refund_id").notNull(),
+    customerPaymentId: uuid("customer_payment_id").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    index("advance_refund_source_refund_idx").on(t.advanceRefundId),
+    index("advance_refund_source_payment_idx").on(t.customerPaymentId),
+    foreignKey({
+      name: "advance_refund_source_refund_fk",
+      columns: [t.advanceRefundId, t.organizationId],
+      foreignColumns: [advanceRefund.id, advanceRefund.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "advance_refund_source_payment_fk",
+      columns: [t.customerPaymentId, t.organizationId],
+      foreignColumns: [customerPayment.id, customerPayment.organizationId],
+    }).onDelete("restrict"),
+    check("advance_refund_source_positive", sql`${t.amount} > 0`),
   ],
 );
 

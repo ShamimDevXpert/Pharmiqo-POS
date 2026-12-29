@@ -37,6 +37,14 @@ import {
   Users,
   UsersRound,
   X,
+  BookOpen,
+  ChartPie,
+  HandCoins,
+  Landmark,
+  RotateCcw,
+  ShieldAlert,
+  Undo,
+  Wallet,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -80,6 +88,14 @@ const ICONS: Record<ShellNavIcon, typeof Home> = {
   pos: ScanBarcode,
   cashRegister: Banknote,
   registers: History,
+  returns: RotateCcw,
+  saleReturn: Undo,
+  heldStock: ShieldAlert,
+  accounts: Wallet,
+  accountsOverview: ChartPie,
+  customerDues: HandCoins,
+  supplierDues: Landmark,
+  openingBalances: BookOpen,
   settings: Settings,
 };
 

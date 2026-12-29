@@ -9,6 +9,7 @@ export const PERMISSION_GROUPS_BN: Record<string, string> = {
   Stock: "স্টক",
   Purchases: "ক্রয়",
   Sell: "বিক্রয়",
+  Accounts: "হিসাব ও বাকি",
   Settings: "সেটিংস",
   Reports: "রিপোর্ট",
 };
@@ -28,6 +29,9 @@ export const PERMISSIONS_BN: Record<Permission, string> = {
   "catalog.manage": "পণ্য, একক, ক্যাটাগরি ও ব্র্যান্ড পরিচালনা; ক্রয়মূল্য দেখা",
   "stock.view": "স্টকের পরিমাণ, লট ও মেয়াদ দেখা",
   "stock.opening": "প্রারম্ভিক স্টক যোগ ও বাতিল",
+  "stock.release": "ফেরত আসা ওষুধ স্টকে ফেরানো বা বাতিল করা",
+  "accounts.view": "গ্রাহক ও সরবরাহকারীর বাকি, অগ্রিম ও খতিয়ান দেখা",
+  "accounts.manage": "প্রারম্ভিক জের যোগ ও বাতিল; গ্রাহককে অগ্রিম ফেরত দেওয়া",
   "purchases.view": "ক্রয় ও ক্রয়ের খরচ দেখা",
   "purchases.manage": "ক্রয় যোগ, সম্পাদনা, গ্রহণ ও মোছা",
   "purchases.pay": "সরবরাহকারীকে পরিশোধ ও তাদের টাকা ফেরত লেখা ও বাতিল",

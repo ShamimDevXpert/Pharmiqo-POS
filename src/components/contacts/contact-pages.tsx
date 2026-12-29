@@ -15,6 +15,7 @@ import { extraFields } from "@/server/domain/settings";
 import { requireStaff } from "@/server/auth/page-guard";
 import { customerGroupOptions, getContact, type Contact } from "@/server/domain/contacts";
 import { DomainError } from "@/server/domain/errors";
+import { canViewAccounts } from "@/server/domain/opening-balances";
 import { supplierReturnDue } from "@/server/domain/purchase-returns";
 import { canPaySuppliers, supplierDue } from "@/server/domain/supplier-payments";
 
@@ -214,14 +215,24 @@ export async function ViewContactPage(props: { side: ContactSide; id: string; sa
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-navy">{c.displayName}</h1>
-        {canManage(ctx, c.type) && !c.isDefault && (
-          <Link
-            href={`${BASE[side]}/${c.id}/edit`}
-            className="h-10 rounded-md bg-blue-700 px-4 text-sm leading-10 font-semibold text-white hover:bg-blue-800 print:hidden"
-          >
-            {t("common.edit")}
-          </Link>
-        )}
+        <div className="flex flex-wrap gap-2 print:hidden">
+          {canViewAccounts(ctx) && !c.isDefault && (
+            <Link
+              href={`${BASE[side]}/${c.id}/ledger`}
+              className="h-10 rounded-md bg-navy px-4 text-sm leading-10 font-semibold text-white hover:opacity-90"
+            >
+              {t("ledger.open")}
+            </Link>
+          )}
+          {canManage(ctx, c.type) && !c.isDefault && (
+            <Link
+              href={`${BASE[side]}/${c.id}/edit`}
+              className="h-10 rounded-md bg-blue-700 px-4 text-sm leading-10 font-semibold text-white hover:bg-blue-800"
+            >
+              {t("common.edit")}
+            </Link>
+          )}
+        </div>
       </div>
       <section className="rounded-xl border border-line bg-white p-4 shadow-sm sm:p-6">
         <h2 className="sr-only">{t("contacts.viewTitle")}</h2>
@@ -259,13 +270,14 @@ export async function ViewContactPage(props: { side: ContactSide; id: string; sa
                   endpoint={`/api/v1/contacts/${c.id}/supplier-payments`}
                   name={c.displayName}
                   kind="supplier"
+                  drawer={ctx.permissions.has("pos.sell")}
                   due={owed.due}
                   today={formatDisplayDate(businessDate(new Date()))}
                 />
               </div>
             )}
           </div>
-          {owed.purchases.length === 0 ? (
+          {owed.purchases.length + owed.openings.length === 0 ? (
             <p className="mt-3 text-sm text-muted">{t("payments.supplier.none")}</p>
           ) : (
             <div className="mt-3 overflow-x-auto">
@@ -296,6 +308,28 @@ export async function ViewContactPage(props: { side: ContactSide; id: string; sa
                   </tr>
                 </thead>
                 <tbody>
+                  {owed.openings.map((r) => (
+                    <tr key={r.id} className="border-b border-line/70">
+                      <td className="px-2 py-2.5 align-top font-medium sm:px-3">
+                        {r.referenceNo}
+                        <span className="block text-xs font-normal text-muted">
+                          {t("ledger.kind.opening")}
+                        </span>
+                      </td>
+                      <td className="hidden px-2 py-2.5 align-top tabular-nums sm:table-cell sm:px-3">
+                        {formatDisplayDate(r.balanceDate)}
+                      </td>
+                      <td className="px-2 py-2.5 align-top sm:px-3">
+                        <PaymentStatusBadge status={r.paid > 0 ? "partial" : "due"} />
+                      </td>
+                      <td className="hidden px-2 py-2.5 text-right align-top tabular-nums md:table-cell sm:px-3">
+                        {formatTaka(r.total)}
+                      </td>
+                      <td className="px-2 py-2.5 text-right align-top tabular-nums sm:px-3">
+                        {formatTaka(r.due)}
+                      </td>
+                    </tr>
+                  ))}
                   {owed.purchases.map((r) => (
                     <tr key={r.id} className="border-b border-line/70">
                       <td className="px-2 py-2.5 align-top sm:px-3">

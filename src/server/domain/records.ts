@@ -2,7 +2,7 @@ import "server-only";
 import { sql, type AnyColumn, type SQL } from "drizzle-orm";
 import type { StaffContext } from "@/server/auth/context";
 import type { getDb } from "@/server/db/client";
-import { auditEvent } from "@/server/db/schema";
+import { auditEvent, documentSequence } from "@/server/db/schema";
 import { DomainError } from "@/server/domain/errors";
 
 /** Small pieces every simple list of records (settings and later modules) needs. */
@@ -34,15 +34,30 @@ export async function audit(
   entityType: string,
   entityId: string,
   data: Record<string, unknown>,
+  branchId: string | null = null,
 ) {
   await tx.insert(auditEvent).values({
     organizationId: ctx.organization.id,
+    branchId,
     actorUserId: ctx.user.id,
     action,
     entityType,
     entityId,
     data,
   });
+}
+
+/** The next number of a yearly document series; the sequence row takes concurrent callers in turn. */
+export async function nextNumber(tx: Tx, org: string, kind: string, year: number) {
+  const [r] = await tx
+    .insert(documentSequence)
+    .values({ organizationId: org, kind, year, lastNumber: 1 })
+    .onConflictDoUpdate({
+      target: [documentSequence.organizationId, documentSequence.kind, documentSequence.year],
+      set: { lastNumber: sql`${documentSequence.lastNumber} + 1` },
+    })
+    .returning({ n: documentSequence.lastNumber });
+  return r!.n;
 }
 
 /** Which of these fields differ. */

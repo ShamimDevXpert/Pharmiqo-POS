@@ -269,7 +269,7 @@ test.describe("purchase returns (M04.04)", () => {
     await expect(payRows).toHaveCount(3);
 
     // The list, from the menu: filters, totals and the export.
-    await openNav(page, "Purchases", "List Purchase Return", isDesktop);
+    await openNav(page, "Returns", "List Purchase Return", isDesktop);
     await expect(page).toHaveURL(/\/purchase-returns$/);
     await page.getByRole("searchbox", { name: "Search" }).fill(reference);
     await page.getByRole("button", { name: "Search" }).click();
