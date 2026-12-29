@@ -91,3 +91,4 @@ total. `sale_line` keeps the product name, unit name, pack size and list price a
 balance may not be overpaid, a customer payment may not be spent beyond its amount (sales, opening balances and
 advance refunds together), and an advance refund must equal its sources. `supplier_payment` points to a purchase or
 to an opening balance, never both, and to the cash register the money came from, if any (D112).
+`stock_transfer` and `stock_transfer_line` (D114, D115), `stock_adjustment` and `stock_adjustment_line` (D117, migration 0022): triggers allow only the steps of each state, lines are fixed once a transfer is sent or an adjustment is decided, and a deferred check compares them with `stock_movement` (`transfer_id`, `adjustment_id`) at commit. `product_position` (D119) holds rack, row and position per product and location.

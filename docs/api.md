@@ -274,3 +274,23 @@ Every list takes `q`, `page`, `pageSize`, `sort`, `dir` and has an `/export?form
 - Supplier payments take `fromRegister?: boolean` (D112), with the same register errors; `422 paidOn` unless today. Paying a supplier pays opening balances first (`allocations[].purchaseId` is null for them).
 - `POST /api/v1/customer-payments` answers also with `paidOpening: [{id, refNo, amount}]`.
 - Registers gain `cashSuppliers` and `cashAdvances`; `expectedCash` is less by both. `GET /api/v1/registers/export`.
+
+## Stock transfers, stock adjustments, positions (P3)
+
+Posting endpoints need an `Idempotency-Key` header. `version` is the one last read; an older one answers
+409 `STALE`. A repeated request answers 200 with the first result.
+
+| Method and path                              | Permission                                | Notes                                                                                          |
+| -------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| GET `/api/v1/stock/lots`                     | transfers.create or adjustments.create    | `branchId`, `use=transfer\|increase\|decrease`, `q`, `expired=1`                               |
+| GET `/api/v1/stock-transfers`, `/export`     | any `transfers.*`                         | Filters `branch` (either end), `status`, `from`, `to`, `q`                                     |
+| POST `/api/v1/stock-transfers`               | transfers.create                          | `{ fromBranchId, toBranchId, note, lines: [{ batchId, quantity }], send? }`                    |
+| GET, PATCH `/api/v1/stock-transfers/{id}`    | any `transfers.*`; PATCH transfers.create | PATCH only while pending                                                                       |
+| POST `/api/v1/stock-transfers/{id}/send`     | transfers.create                          | 409 `LINES_NOT_POSSIBLE` when a lot expired or ran short                                       |
+| POST `/api/v1/stock-transfers/{id}/receive`  | transfers.receive                         | `{ version, received: { lineId: quantity }, note }`; every line; a note when units are missing |
+| POST `/api/v1/stock-transfers/{id}/cancel`   | transfers.create                          | `{ version, note }`; 409 `TRANSFER_STATE` once received                                        |
+| GET `/api/v1/stock-adjustments`, `/export`   | any `adjustments.*`                       | Filters `branch`, `status`, `direction`, `reason`, `from`, `to`, `q`                           |
+| POST `/api/v1/stock-adjustments`             | adjustments.create                        | Applied at once with adjustments.approve, else `pending`                                       |
+| GET, PATCH `/api/v1/stock-adjustments/{id}`  | any `adjustments.*`; PATCH its author     | PATCH only while pending                                                                       |
+| POST `/api/v1/stock-adjustments/{id}/decide` | adjustments.approve; withdraw: its author | `{ version, decision: approve\|reject\|withdraw, note }`; 409 `ADJUSTMENT_DECIDED`             |
+| POST `/api/v1/products/{id}/position`        | catalog.manage                            | `{ branchId, rack, rowName, position }`; all empty removes it                                  |

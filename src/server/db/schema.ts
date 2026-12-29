@@ -587,6 +587,13 @@ export const stockMovementType = pgEnum("stock_movement_type", [
   "sale",
   // Units released from quarantine back to the shelf (D108).
   "return_release",
+  // Between two locations (D114). A cancelled transfer puts its units back: `transfer_return`.
+  "transfer_out",
+  "transfer_in",
+  "transfer_return",
+  // A stock adjustment (D117).
+  "adjustment_in",
+  "adjustment_out",
 ]);
 
 /** One receipt line: a quantity of one product with one lot, expiry and cost (D36). */
@@ -622,6 +629,259 @@ export const batch = pgTable(
   ],
 );
 
+export const stockTransferStatus = pgEnum("stock_transfer_status", [
+  "pending",
+  "in_transit",
+  "received",
+  "cancelled",
+]);
+
+/**
+ * D114 stock on its way between two locations. Pending moves nothing and can be edited; sending
+ * takes the units out of the first location; receiving puts them into the second. Migration 0022
+ * keeps the order of the states and checks the ledger against the lines at commit.
+ */
+export const stockTransfer = pgTable(
+  "stock_transfer",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    /** ST<year>/NNNN */
+    refNo: varchar("ref_no", { length: 20 }).notNull(),
+    fromBranchId: uuid("from_branch_id").notNull(),
+    toBranchId: uuid("to_branch_id").notNull(),
+    status: stockTransferStatus("status").notNull().default("pending"),
+    /** Business day it was entered. */
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    note: varchar("note", { length: 300 }),
+    /** Goes up with every change, so nobody sends or edits what they have not seen. */
+    version: integer("version").notNull().default(1),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    sentOn: date("sent_on", { mode: "string" }),
+    sentBy: text("sent_by").references(() => user.id, { onDelete: "restrict" }),
+    /** The day it was received or cancelled, by whom, and what they said about it. */
+    closedOn: date("closed_on", { mode: "string" }),
+    closedBy: text("closed_by").references(() => user.id, { onDelete: "restrict" }),
+    closeNote: varchar("close_note", { length: 300 }),
+  },
+  (t) => [
+    uniqueIndex("stock_transfer_org_ref_uq").on(t.organizationId, t.refNo),
+    uniqueIndex("stock_transfer_id_org_uq").on(t.id, t.organizationId),
+    index("stock_transfer_from_idx").on(t.fromBranchId, t.status),
+    index("stock_transfer_to_idx").on(t.toBranchId, t.status),
+    index("stock_transfer_date_idx").on(t.organizationId, t.businessDate),
+    foreignKey({
+      name: "stock_transfer_from_fk",
+      columns: [t.fromBranchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "stock_transfer_to_fk",
+      columns: [t.toBranchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    check("stock_transfer_two_places", sql`${t.fromBranchId} <> ${t.toBranchId}`),
+    check(
+      "stock_transfer_sent",
+      sql`(${t.sentOn} is null) = (${t.sentBy} is null) and (${t.status} <> 'pending' or ${t.sentOn} is null) and (${t.status} not in ('in_transit', 'received') or ${t.sentOn} is not null)`,
+    ),
+    check(
+      "stock_transfer_closed",
+      sql`(${t.closedOn} is null) = (${t.closedBy} is null) and (${t.status} in ('received', 'cancelled')) = (${t.closedOn} is not null) and (${t.closeNote} is null or ${t.closedOn} is not null)`,
+    ),
+    check(
+      "stock_transfer_texts_present",
+      sql`(${t.note} is null or btrim(${t.note}) <> '') and (${t.closeNote} is null or btrim(${t.closeNote}) <> '')`,
+    ),
+  ],
+);
+
+export const stockTransferLine = pgTable(
+  "stock_transfer_line",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    transferId: uuid("transfer_id").notNull(),
+    lineNo: integer("line_no").notNull(),
+    productId: uuid("product_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    /** Stock units sent. */
+    quantity: integer("quantity").notNull(),
+    /** Stock units that arrived; what is missing left the business. Null until received. */
+    receivedQuantity: integer("received_quantity"),
+  },
+  (t) => [
+    uniqueIndex("stock_transfer_line_no_uq").on(t.transferId, t.lineNo),
+    uniqueIndex("stock_transfer_line_batch_uq").on(t.transferId, t.batchId),
+    index("stock_transfer_line_product_idx").on(t.productId),
+    foreignKey({
+      name: "stock_transfer_line_transfer_fk",
+      columns: [t.transferId, t.organizationId],
+      foreignColumns: [stockTransfer.id, stockTransfer.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "stock_transfer_line_batch_fk",
+      columns: [t.batchId, t.productId],
+      foreignColumns: [batch.id, batch.productId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "stock_transfer_line_batch_org_fk",
+      columns: [t.batchId, t.organizationId],
+      foreignColumns: [batch.id, batch.organizationId],
+    }).onDelete("restrict"),
+    check("stock_transfer_line_quantity_positive", sql`${t.quantity} > 0`),
+    check(
+      "stock_transfer_line_received_range",
+      sql`${t.receivedQuantity} is null or ${t.receivedQuantity} between 0 and ${t.quantity}`,
+    ),
+  ],
+);
+
+export const stockAdjustmentStatus = pgEnum("stock_adjustment_status", [
+  "pending",
+  "applied",
+  "rejected",
+  "withdrawn",
+]);
+export const stockAdjustmentDirection = pgEnum("stock_adjustment_direction", [
+  "increase",
+  "decrease",
+]);
+export const stockAdjustmentReason = pgEnum("stock_adjustment_reason", [
+  "expired",
+  "damaged",
+  "lost",
+  "found",
+  "count",
+  "other",
+]);
+
+/**
+ * D117 a correction of the stock of one location. Stock moves only when it is applied: at once by
+ * someone who may approve, otherwise when such a person approves it. Then it never changes.
+ */
+export const stockAdjustment = pgTable(
+  "stock_adjustment",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "restrict" }),
+    /** SA<year>/NNNN */
+    refNo: varchar("ref_no", { length: 20 }).notNull(),
+    branchId: uuid("branch_id").notNull(),
+    direction: stockAdjustmentDirection("direction").notNull(),
+    reason: stockAdjustmentReason("reason").notNull(),
+    status: stockAdjustmentStatus("status").notNull().default("pending"),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    note: varchar("note", { length: 300 }),
+    version: integer("version").notNull().default(1),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    /** The day it was applied, rejected or withdrawn, by whom, and what they said about it. */
+    decidedOn: date("decided_on", { mode: "string" }),
+    decidedBy: text("decided_by").references(() => user.id, { onDelete: "restrict" }),
+    decisionNote: varchar("decision_note", { length: 300 }),
+  },
+  (t) => [
+    uniqueIndex("stock_adjustment_org_ref_uq").on(t.organizationId, t.refNo),
+    uniqueIndex("stock_adjustment_id_org_uq").on(t.id, t.organizationId),
+    index("stock_adjustment_branch_idx").on(t.branchId, t.status),
+    index("stock_adjustment_date_idx").on(t.organizationId, t.businessDate),
+    foreignKey({
+      name: "stock_adjustment_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "stock_adjustment_reason_fits",
+      sql`${t.reason} in ('count', 'other') or (${t.direction} = 'increase') = (${t.reason} = 'found')`,
+    ),
+    check("stock_adjustment_other_explained", sql`${t.reason} <> 'other' or ${t.note} is not null`),
+    check(
+      "stock_adjustment_decided",
+      sql`(${t.decidedOn} is null) = (${t.decidedBy} is null) and (${t.status} = 'pending') = (${t.decidedOn} is null) and (${t.decisionNote} is null or ${t.decidedOn} is not null)`,
+    ),
+    check(
+      "stock_adjustment_texts_present",
+      sql`(${t.note} is null or btrim(${t.note}) <> '') and (${t.decisionNote} is null or btrim(${t.decisionNote}) <> '')`,
+    ),
+  ],
+);
+
+export const stockAdjustmentLine = pgTable(
+  "stock_adjustment_line",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id").notNull(),
+    adjustmentId: uuid("adjustment_id").notNull(),
+    lineNo: integer("line_no").notNull(),
+    productId: uuid("product_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    /** Stock units, always positive; the adjustment says which way. */
+    quantity: integer("quantity").notNull(),
+  },
+  (t) => [
+    uniqueIndex("stock_adjustment_line_no_uq").on(t.adjustmentId, t.lineNo),
+    uniqueIndex("stock_adjustment_line_batch_uq").on(t.adjustmentId, t.batchId),
+    index("stock_adjustment_line_product_idx").on(t.productId),
+    foreignKey({
+      name: "stock_adjustment_line_adjustment_fk",
+      columns: [t.adjustmentId, t.organizationId],
+      foreignColumns: [stockAdjustment.id, stockAdjustment.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "stock_adjustment_line_batch_fk",
+      columns: [t.batchId, t.productId],
+      foreignColumns: [batch.id, batch.productId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "stock_adjustment_line_batch_org_fk",
+      columns: [t.batchId, t.organizationId],
+      foreignColumns: [batch.id, batch.organizationId],
+    }).onDelete("restrict"),
+    check("stock_adjustment_line_quantity_positive", sql`${t.quantity} > 0`),
+  ],
+);
+
+/** D119 where a product stands at one location. `product.rack_location` stays the general one. */
+export const productPosition = pgTable(
+  "product_position",
+  {
+    organizationId: uuid("organization_id").notNull(),
+    productId: uuid("product_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    rack: varchar("rack", { length: 30 }),
+    rowName: varchar("row_name", { length: 30 }),
+    position: varchar("position", { length: 30 }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ name: "product_position_pk", columns: [t.productId, t.branchId] }),
+    foreignKey({
+      name: "product_position_product_fk",
+      columns: [t.productId, t.organizationId],
+      foreignColumns: [product.id, product.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "product_position_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branch.id, branch.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "product_position_present",
+      sql`coalesce(${t.rack}, ${t.rowName}, ${t.position}) is not null and (${t.rack} is null or btrim(${t.rack}) <> '') and (${t.rowName} is null or btrim(${t.rowName}) <> '') and (${t.position} is null or btrim(${t.position}) <> '')`,
+    ),
+  ],
+);
+
 /** Append-only stock ledger (UPDATE/DELETE blocked by trigger in migration 0008). */
 export const stockMovement = pgTable(
   "stock_movement",
@@ -641,11 +901,34 @@ export const stockMovement = pgTable(
     /** Calendar date of the business day (Asia/Dhaka). */
     businessDate: date("business_date", { mode: "string" }).notNull(),
     note: varchar("note", { length: 300 }),
+    /** The transfer or the adjustment that moved it; null for every other type. */
+    transferId: uuid("transfer_id"),
+    adjustmentId: uuid("adjustment_id"),
     actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "restrict" }),
     createdAt: createdAt(),
   },
   (t) => [
     index("stock_movement_batch_idx").on(t.batchId, t.branchId),
+    index("stock_movement_transfer_idx")
+      .on(t.transferId)
+      .where(sql`${t.transferId} is not null`),
+    index("stock_movement_adjustment_idx")
+      .on(t.adjustmentId)
+      .where(sql`${t.adjustmentId} is not null`),
+    foreignKey({
+      name: "stock_movement_transfer_fk",
+      columns: [t.transferId, t.organizationId],
+      foreignColumns: [stockTransfer.id, stockTransfer.organizationId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "stock_movement_adjustment_fk",
+      columns: [t.adjustmentId, t.organizationId],
+      foreignColumns: [stockAdjustment.id, stockAdjustment.organizationId],
+    }).onDelete("restrict"),
+    check(
+      "stock_movement_document",
+      sql`(${t.type}::text like 'transfer%') = (${t.transferId} is not null) and (${t.type}::text like 'adjustment%') = (${t.adjustmentId} is not null)`,
+    ),
     index("stock_movement_product_idx").on(t.organizationId, t.productId, t.createdAt),
     foreignKey({
       name: "stock_movement_branch_fk",

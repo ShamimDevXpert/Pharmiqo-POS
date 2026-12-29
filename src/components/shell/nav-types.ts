@@ -38,6 +38,11 @@ export type ShellNavIcon =
   | "customerDues"
   | "supplierDues"
   | "openingBalances"
+  | "inventory"
+  | "stockTransfers"
+  | "transferList"
+  | "stockAdjustments"
+  | "adjustmentList"
   | "settings";
 
 export type ShellNavLink = { href: string; labelKey: MessageKey; icon: ShellNavIcon };

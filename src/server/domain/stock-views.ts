@@ -17,6 +17,7 @@ import type { SQL } from "drizzle-orm";
 import { businessDate } from "@/lib/dates";
 import { productLabel } from "@/lib/products";
 import { expiryState, type ExpiryState } from "@/lib/stock";
+import { positionText } from "@/lib/stock-documents";
 import type { StockExpiryQuery, StockReportQuery } from "@/lib/validation/stock-views";
 import { AuthError, type StaffContext } from "@/server/auth/context";
 import { getDb } from "@/server/db/client";
@@ -27,6 +28,7 @@ import {
   category,
   product,
   productBarcode,
+  productPosition,
   stockBalance,
   unit,
 } from "@/server/db/schema";
@@ -108,6 +110,8 @@ export type StockReportRow = {
   /** Earliest expiry among the batches that hold stock; null = none expires or nothing held. */
   nextExpiry: string | null;
   expiry: ExpiryState;
+  /** Rack, row and position there, else the product's general shelf text (D119). */
+  position: string | null;
   /** Poisha at batch cost; null when the caller may not see cost. */
   value: number | null;
 };
@@ -176,6 +180,10 @@ export async function stockReport(
       alertQuantity: product.alertQuantity,
       nextExpiry: nextExpirySql,
       value: valueSql,
+      rackLocation: product.rackLocation,
+      rack: productPosition.rack,
+      rowName: productPosition.rowName,
+      place: productPosition.position,
     })
     .from(product)
     .innerJoin(
@@ -185,6 +193,10 @@ export async function stockReport(
     .innerJoin(unit, eq(unit.id, product.unitId))
     .leftJoin(category, eq(category.id, product.categoryId))
     .leftJoin(brand, eq(brand.id, product.brandId))
+    .leftJoin(
+      productPosition,
+      and(eq(productPosition.productId, product.id), eq(productPosition.branchId, branch.id)),
+    )
     .where(and(...where))
     .orderBy(
       order,
@@ -207,13 +219,16 @@ export async function stockReport(
   const today = businessDate(new Date());
   const soonDays = await expiryAlertDays(ctx.organization.id);
   return {
-    items: rows.map(({ name, strength, value, ...r }): StockReportRow => ({
-      ...r,
-      productName: productLabel({ name, strength }),
-      status: stockStatus(r.quantity, r.alertQuantity),
-      expiry: expiryState(r.nextExpiry, today, soonDays),
-      value: costVisible ? value : null,
-    })),
+    items: rows.map(
+      ({ name, strength, value, rack, rowName, place, rackLocation, ...r }): StockReportRow => ({
+        ...r,
+        position: positionText({ rack, rowName, position: place }, rackLocation),
+        productName: productLabel({ name, strength }),
+        status: stockStatus(r.quantity, r.alertQuantity),
+        expiry: expiryState(r.nextExpiry, today, soonDays),
+        value: costVisible ? value : null,
+      }),
+    ),
     total: sum?.n ?? 0,
     /** Value of every row that matches the filters (all pages), poisha; null without cost access. */
     valueTotal: costVisible ? Number(sum?.value ?? 0) : null,

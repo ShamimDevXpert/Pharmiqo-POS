@@ -75,18 +75,6 @@ const NAV: (NavLink | NavGroup)[] = [
         icon: "printLabels",
         permission: ["products.view", "catalog.manage"],
       },
-      {
-        href: "/stock",
-        labelKey: "nav.stockReport",
-        icon: "stockReport",
-        permission: "stock.view",
-      },
-      {
-        href: "/stock/expiry",
-        labelKey: "nav.stockExpiry",
-        icon: "stockExpiry",
-        permission: "stock.view",
-      },
       { href: "/units", labelKey: "nav.units", icon: "units", permission: "catalog.manage" },
       {
         href: "/categories",
@@ -173,6 +161,60 @@ const NAV: (NavLink | NavGroup)[] = [
         labelKey: "nav.heldStock",
         icon: "heldStock",
         permission: ["stock.view", "stock.release"],
+      },
+    ],
+  },
+  {
+    labelKey: "nav.inventory",
+    icon: "inventory",
+    children: [
+      {
+        href: "/stock",
+        labelKey: "nav.stockReport",
+        icon: "stockReport",
+        permission: "stock.view",
+      },
+      {
+        href: "/stock/expiry",
+        labelKey: "nav.stockExpiry",
+        icon: "stockExpiry",
+        permission: "stock.view",
+      },
+    ],
+  },
+  {
+    labelKey: "nav.stockTransfers",
+    icon: "stockTransfers",
+    children: [
+      {
+        href: "/stock-transfers",
+        labelKey: "nav.listTransfers",
+        icon: "transferList",
+        permission: ["transfers.view", "transfers.create", "transfers.receive"],
+      },
+      {
+        href: "/stock-transfers/new",
+        labelKey: "nav.addTransfer",
+        icon: "purchaseAdd",
+        permission: "transfers.create",
+      },
+    ],
+  },
+  {
+    labelKey: "nav.stockAdjustments",
+    icon: "stockAdjustments",
+    children: [
+      {
+        href: "/stock-adjustments",
+        labelKey: "nav.listAdjustments",
+        icon: "adjustmentList",
+        permission: ["adjustments.view", "adjustments.create", "adjustments.approve"],
+      },
+      {
+        href: "/stock-adjustments/new",
+        labelKey: "nav.addAdjustment",
+        icon: "purchaseAdd",
+        permission: "adjustments.create",
       },
     ],
   },
